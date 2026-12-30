@@ -25,6 +25,7 @@
 	import { settings } from '$lib/stores/settings.js';
 	import { settingsOpen } from '$lib/stores/ui.js';
 	import { i18n } from '$lib/stores/i18n.js';
+	import { getContrastTextForBg } from '$lib/utils/achievementHelpers.js';
 
 	interface ShowcaseAchievementRef {
 		game_id: string;
@@ -679,6 +680,17 @@
 				Promise.all(showcaseAchs.map((item) => loadImg(item.ach.icon)))
 			]);
 
+			// Read active theme accent for non-gold pills/bars on the dark export canvas
+			const rootStyles =
+				typeof window !== 'undefined' ? getComputedStyle(document.documentElement) : null;
+			const rawAccent = rootStyles?.getPropertyValue('--accent').trim() || '';
+			const rawAccentText = rootStyles?.getPropertyValue('--accent-text').trim() || '';
+			const isDarkMono =
+				rawAccent.toLowerCase() === '#18181b' || rawAccent.toLowerCase() === '#1b1b1b';
+			const accentColor = !rawAccent || isDarkMono ? '#ffffff' : rawAccent;
+			const accentTextColor =
+				!rawAccent || isDarkMono ? '#1b1b1b' : rawAccentText || getContrastTextForBg(accentColor);
+
 			// Kuro monochrome base canvas (#1b1b1b)
 			ctx.fillStyle = '#1b1b1b';
 			ctx.fillRect(0, 0, W, H);
@@ -757,7 +769,7 @@
 			}
 			ctx.restore();
 
-			// Username & solid white Level pill
+			// Username & accent Level pill
 			const infoX = hx + 128;
 			ctx.textAlign = 'left';
 			ctx.textBaseline = 'alphabetic';
@@ -776,10 +788,10 @@
 			const lvlPillH = 24;
 
 			ctx.save();
-			ctx.fillStyle = '#ffffff';
+			ctx.fillStyle = accentColor;
 			drawRoundedRect(ctx, lvlPillX, lvlPillY, lvlPillW, lvlPillH, 12);
 			ctx.fill();
-			ctx.fillStyle = '#1b1b1b';
+			ctx.fillStyle = accentTextColor;
 			ctx.textAlign = 'center';
 			ctx.textBaseline = 'middle';
 			ctx.fillText(levelLabel, lvlPillX + lvlPillW / 2, lvlPillY + lvlPillH / 2 + 0.5);
@@ -799,7 +811,7 @@
 			ctx.fillStyle = '#a1a1aa';
 			ctx.fillText(truncateCanvasText(ctx, unlockedSummary, 430), infoX + scoreW, hy + 76);
 
-			// Slim Kuro XP progress bar (#121212 track, #ffffff fill)
+			// Slim XP progress bar (#121212 track, accent fill)
 			const xpBarX = infoX;
 			const xpBarY = hy + 96;
 			const xpBarW = 340;
@@ -812,7 +824,7 @@
 			const fillPct = Math.max(0, Math.min(100, $profileRank.progressPct));
 			if (fillPct > 0) {
 				const fillW = Math.max(6, (xpBarW * fillPct) / 100);
-				ctx.fillStyle = '#ffffff';
+				ctx.fillStyle = accentColor;
 				drawRoundedRect(ctx, xpBarX, xpBarY, fillW, xpBarH, 3);
 				ctx.fill();
 			}
@@ -842,7 +854,7 @@
 			ctx.stroke();
 
 			ctx.textAlign = 'center';
-			ctx.fillStyle = isGlobalComplete ? '#eab308' : '#ffffff';
+			ctx.fillStyle = isGlobalComplete ? '#eab308' : accentColor;
 			ctx.font = '800 26px Inter, "Segoe UI", system-ui, sans-serif';
 			ctx.fillText(`${globalCompletionRate}%`, rateBadgeX + rateBadgeW / 2, rateBadgeY + 48);
 			ctx.fillStyle = '#71717a';
@@ -893,7 +905,7 @@
 				ctx.fill();
 				ctx.stroke();
 
-				ctx.fillStyle = accentGold ? '#eab308' : '#ffffff';
+				ctx.fillStyle = accentGold ? '#eab308' : accentColor;
 				ctx.beginPath();
 				ctx.arc(px + 24, panelY + 29, 3.5, 0, Math.PI * 2);
 				ctx.fill();
@@ -935,6 +947,19 @@
 
 				if (slot) {
 					const gameImg = gameImgs[idx];
+
+					// Soft ambient golden shadow glow behind the platinum poster
+					ctx.save();
+					ctx.shadowColor = 'rgba(234, 179, 8, 0.34)';
+					ctx.shadowBlur = 18;
+					ctx.shadowOffsetX = 0;
+					ctx.shadowOffsetY = 2;
+					ctx.fillStyle = '#121212';
+					drawRoundedRect(ctx, cx, coverTop, coverW, coverH, 12);
+					ctx.fill();
+					ctx.restore();
+
+					// Clipped cover artwork + subtle top golden highlight sheen
 					ctx.save();
 					drawRoundedRect(ctx, cx, coverTop, coverW, coverH, 12);
 					ctx.clip();
@@ -950,30 +975,20 @@
 						ctx.fillText(getInitials(slot.game.name), cx + coverW / 2, coverTop + coverH / 2);
 					}
 
-					// Gold 2px bottom edge
-					ctx.fillStyle = '#eab308';
-					ctx.fillRect(cx, coverTop + coverH - 3, coverW, 3);
+					const sheen = ctx.createLinearGradient(cx, coverTop, cx, coverTop + coverH * 0.42);
+					sheen.addColorStop(0, 'rgba(254, 240, 138, 0.2)');
+					sheen.addColorStop(0.45, 'rgba(250, 204, 21, 0.05)');
+					sheen.addColorStop(1, 'rgba(250, 204, 21, 0)');
+					ctx.fillStyle = sheen;
+					ctx.fillRect(cx, coverTop, coverW, coverH * 0.42);
 					ctx.restore();
 
-					// Hairline frame around cover
+					// Crisp golden frame border
 					ctx.save();
-					ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
-					ctx.lineWidth = 1;
+					ctx.strokeStyle = 'rgba(250, 204, 21, 0.78)';
+					ctx.lineWidth = 1.75;
 					drawRoundedRect(ctx, cx, coverTop, coverW, coverH, 12);
 					ctx.stroke();
-
-					// Top-left gold 100% badge
-					ctx.fillStyle = 'rgba(18, 18, 18, 0.86)';
-					ctx.strokeStyle = 'rgba(234, 179, 8, 0.45)';
-					ctx.lineWidth = 1;
-					drawRoundedRect(ctx, cx + 10, coverTop + 10, 50, 22, 11);
-					ctx.fill();
-					ctx.stroke();
-					ctx.fillStyle = '#facc15';
-					ctx.font = '700 11px Inter, "Segoe UI", system-ui, sans-serif';
-					ctx.textAlign = 'center';
-					ctx.textBaseline = 'middle';
-					ctx.fillText('100%', cx + 35, coverTop + 21.5);
 					ctx.restore();
 
 					// Game title + progress underneath
@@ -1450,13 +1465,30 @@
 												<span class="poster-fallback-title">{slotGame.game.name}</span>
 											</div>
 										{/if}
-										<span class="cover-gold-badge tabular-nums">100%</span>
-										<span class="cover-gold-bar" aria-hidden="true"></span>
 									</div>
 									<div class="cover-slot-meta">
 										<span class="cover-slot-title">{slotGame.game.name}</span>
 										<span class="cover-slot-sub tabular-nums">
-											{slotGame.progress.unlockedBase}/{slotGame.progress.totalBase}
+											<svg
+												class="cover-trophy-icon"
+												width="11"
+												height="11"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="2.2"
+												stroke-linecap="round"
+												stroke-linejoin="round"
+												aria-hidden="true"
+											>
+												<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+												<path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+												<path d="M4 22h16" />
+												<path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" />
+												<path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" />
+												<path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
+											</svg>
+											<span>{slotGame.progress.unlockedBase}/{slotGame.progress.totalBase}</span>
 										</span>
 									</div>
 								</button>
@@ -1516,7 +1548,9 @@
 								<button type="button" class="ach-slot-card" onclick={() => openAchPicker(slotIdx)}>
 									{#if achIcon}
 										<img
-											class="ach-slot-icon"
+											class="ach-slot-icon has-rarity-glow"
+											data-rarity={rarityTier}
+											style:--rarity-color={rarityVar}
 											src={achIcon}
 											alt={slotAch.ach.name || slotAch.ach.key}
 											loading="lazy"
@@ -1524,7 +1558,12 @@
 											onerror={() => failedImages.add(achIcon)}
 										/>
 									{:else}
-										<div class="ach-slot-fallback" aria-hidden="true">
+										<div
+											class="ach-slot-fallback has-rarity-glow"
+											data-rarity={rarityTier}
+											style:--rarity-color={rarityVar}
+											aria-hidden="true"
+										>
 											{getInitials(slotAch.ach.name || slotAch.ach.key)}
 										</div>
 									{/if}
@@ -1742,7 +1781,8 @@
 									entry.game.id === item.game.id &&
 									entry.achKey.toLowerCase() === item.achKey.toLowerCase()
 							)}
-							{@const rarityVar = getRarityCssVar(getRarityTier7(item.ach.completionpercentage))}
+							{@const rarityTier = getRarityTier7(item.ach.completionpercentage)}
+							{@const rarityVar = getRarityCssVar(rarityTier)}
 							{@const achIcon =
 								item.ach.icon && !failedImages.has(item.ach.icon) ? item.ach.icon : null}
 							<button
@@ -1754,7 +1794,9 @@
 							>
 								{#if achIcon}
 									<img
-										class="picker-thumb"
+										class="picker-thumb has-rarity-glow"
+										data-rarity={rarityTier}
+										style:--rarity-color={rarityVar}
 										src={achIcon}
 										alt={item.ach.name || item.ach.key}
 										loading="lazy"
@@ -1762,7 +1804,12 @@
 										onerror={() => failedImages.add(achIcon)}
 									/>
 								{:else}
-									<div class="picker-fallback" aria-hidden="true">
+									<div
+										class="picker-fallback has-rarity-glow"
+										data-rarity={rarityTier}
+										style:--rarity-color={rarityVar}
+										aria-hidden="true"
+									>
 										{getInitials(item.ach.name || item.ach.key)}
 									</div>
 								{/if}
@@ -1797,6 +1844,23 @@
 		grid-template-columns: repeat(4, minmax(0, 1fr));
 		gap: 14px;
 		min-width: 0;
+	}
+
+	.kpi-grid :global(.kpi-card) {
+		transition:
+			transform 0.2s var(--ease-out),
+			border-color 0.2s var(--ease-out),
+			box-shadow 0.2s var(--ease-out);
+	}
+
+	.kpi-grid :global(.kpi-card:hover) {
+		transform: translateY(-2px);
+		border-color: var(--border-hover);
+		box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
+	}
+
+	:global([data-theme='light']) .kpi-grid :global(.kpi-card:hover) {
+		box-shadow: 0 10px 24px rgba(0, 0, 0, 0.08);
 	}
 
 	.kpi-top-row {
@@ -1900,7 +1964,7 @@
 
 	.ring-progress {
 		fill: none;
-		stroke: var(--text-primary);
+		stroke: var(--accent);
 		stroke-width: 5;
 		stroke-linecap: round;
 		transition: stroke-dasharray 0.35s var(--ease-out);
@@ -1928,7 +1992,7 @@
 	}
 
 	.seg-progress {
-		background: var(--text-primary);
+		background: var(--accent);
 		height: 100%;
 		border-radius: var(--radius-pill);
 	}
@@ -1965,7 +2029,7 @@
 	}
 
 	.seg-dot.is-white {
-		background: var(--text-primary);
+		background: var(--accent);
 	}
 
 	.seg-dot.is-muted {
@@ -2004,15 +2068,11 @@
 	}
 
 	.spark-bar.is-active {
-		fill: rgba(255, 255, 255, 0.55);
+		fill: color-mix(in srgb, var(--accent) 52%, transparent);
 	}
 
 	.spark-bar.is-today {
-		fill: var(--text-primary);
-	}
-
-	:global([data-theme='light']) .spark-bar.is-active {
-		fill: rgba(24, 24, 27, 0.55);
+		fill: var(--accent);
 	}
 
 	/* Level & XP Bar */
@@ -2037,7 +2097,7 @@
 	.xp-fill {
 		height: 100%;
 		border-radius: var(--radius-pill);
-		background: var(--text-primary);
+		background: var(--accent);
 		transition: width 0.35s var(--ease-out);
 	}
 
@@ -2070,6 +2130,7 @@
 		border: 1px solid var(--border-subtle);
 		border-radius: var(--radius-pill);
 		padding: 5px 12px;
+		animation: toastIn 200ms var(--ease-spring);
 	}
 
 	.toast-dot {
@@ -2096,12 +2157,14 @@
 		transition:
 			background 0.16s var(--ease-out),
 			color 0.16s var(--ease-out),
-			border-color 0.16s var(--ease-out);
+			border-color 0.16s var(--ease-out),
+			transform 0.16s var(--ease-out);
 	}
 
 	.btn-pill-subtle:hover:not(:disabled) {
 		color: var(--text-primary);
 		border-color: var(--border-hover);
+		transform: translateY(-1px);
 	}
 
 	.btn-pill-subtle:disabled {
@@ -2122,11 +2185,14 @@
 		font-size: 12.5px;
 		font-weight: 700;
 		cursor: pointer;
-		transition: opacity 0.16s var(--ease-out);
+		transition:
+			opacity 0.16s var(--ease-out),
+			transform 0.16s var(--ease-out);
 	}
 
 	.btn-pill-primary:hover:not(:disabled) {
-		opacity: 0.9;
+		opacity: 0.92;
+		transform: translateY(-1px);
 	}
 
 	.btn-pill-primary:disabled {
@@ -2168,7 +2234,7 @@
 		color: var(--text-muted);
 	}
 
-	/* Left: 3 Vertical 2:3 Cover Cards */
+	/* Left: 3 Vertical 2:3 Platinum Cover Cards with Golden Frame & Glow */
 	.cover-slots-grid {
 		display: grid;
 		grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2201,17 +2267,65 @@
 		border-radius: var(--radius-md);
 		overflow: hidden;
 		background: var(--bg-floating-solid);
-		box-shadow: 0 0 0 1px var(--border-subtle);
+		border: 1.5px solid rgba(250, 204, 21, 0.72);
+		box-shadow:
+			0 0 0 1px rgba(234, 179, 8, 0.25),
+			0 0 18px rgba(234, 179, 8, 0.24),
+			0 10px 26px rgba(0, 0, 0, 0.45);
 		transition:
 			transform 0.22s var(--ease-out),
+			border-color 0.22s var(--ease-out),
 			box-shadow 0.22s var(--ease-out);
 	}
 
+	.cover-poster::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		border-radius: inherit;
+		pointer-events: none;
+		background: linear-gradient(
+			180deg,
+			rgba(254, 240, 138, 0.2) 0%,
+			rgba(250, 204, 21, 0.05) 18%,
+			transparent 42%
+		);
+		box-shadow: inset 0 1px 0 rgba(254, 249, 195, 0.42);
+	}
+
 	.cover-slot-card:hover .cover-poster {
-		transform: translateY(-2px);
+		transform: translateY(-4px) scale(1.015);
+		border-color: rgba(253, 224, 71, 0.9);
 		box-shadow:
-			0 0 0 1px var(--border-hover),
-			var(--shadow-cover);
+			0 0 0 1px rgba(250, 204, 21, 0.35),
+			0 0 26px rgba(250, 204, 21, 0.34),
+			0 14px 30px rgba(0, 0, 0, 0.5);
+	}
+
+	:global([data-theme='light']) .cover-poster {
+		border-color: rgba(202, 138, 4, 0.72);
+		box-shadow:
+			0 0 0 1px rgba(161, 98, 7, 0.22),
+			0 0 16px rgba(202, 138, 4, 0.2),
+			0 10px 22px rgba(0, 0, 0, 0.14);
+	}
+
+	:global([data-theme='light']) .cover-poster::after {
+		background: linear-gradient(
+			180deg,
+			rgba(255, 255, 255, 0.24) 0%,
+			rgba(250, 204, 21, 0.06) 18%,
+			transparent 42%
+		);
+		box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+	}
+
+	:global([data-theme='light']) .cover-slot-card:hover .cover-poster {
+		border-color: rgba(161, 98, 7, 0.88);
+		box-shadow:
+			0 0 0 1px rgba(202, 138, 4, 0.32),
+			0 0 22px rgba(202, 138, 4, 0.28),
+			0 14px 28px rgba(0, 0, 0, 0.18);
 	}
 
 	.cover-poster img {
@@ -2219,6 +2333,11 @@
 		height: 100%;
 		object-fit: cover;
 		display: block;
+		transition: transform 0.26s var(--ease-out);
+	}
+
+	.cover-slot-card:hover .cover-poster img {
+		transform: scale(1.03);
 	}
 
 	.cover-poster-fallback {
@@ -2242,7 +2361,7 @@
 		font-size: 26px;
 		font-weight: 800;
 		letter-spacing: -0.04em;
-		color: rgba(255, 255, 255, 0.22);
+		color: color-mix(in srgb, var(--text-primary) 24%, transparent);
 	}
 
 	.poster-fallback-title {
@@ -2257,34 +2376,10 @@
 		line-height: 1.3;
 	}
 
-	.cover-gold-badge {
-		position: absolute;
-		top: 8px;
-		left: 8px;
-		padding: 2px 7px;
-		border-radius: var(--radius-pill);
-		background: rgba(18, 18, 18, 0.84);
-		border: 1px solid rgba(234, 179, 8, 0.42);
-		color: var(--gold-bright);
-		font-size: 10.5px;
-		font-weight: 700;
-		backdrop-filter: blur(8px);
-		-webkit-backdrop-filter: blur(8px);
-	}
-
-	.cover-gold-bar {
-		position: absolute;
-		left: 0;
-		right: 0;
-		bottom: 0;
-		height: 2px;
-		background: var(--gold);
-	}
-
 	.cover-slot-meta {
 		display: flex;
 		flex-direction: column;
-		gap: 2px;
+		gap: 3px;
 		min-width: 0;
 		padding: 0 2px;
 	}
@@ -2299,9 +2394,16 @@
 	}
 
 	.cover-slot-sub {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
 		font-size: 11px;
 		font-weight: 600;
 		color: var(--gold);
+	}
+
+	.cover-trophy-icon {
+		flex-shrink: 0;
 	}
 
 	.slot-remove-float {
@@ -2354,13 +2456,15 @@
 		transition:
 			border-color 0.16s var(--ease-out),
 			color 0.16s var(--ease-out),
-			background 0.16s var(--ease-out);
+			background 0.16s var(--ease-out),
+			transform 0.18s var(--ease-out);
 	}
 
 	.cover-slot-empty:hover {
-		border-color: rgba(255, 255, 255, 0.28);
+		border-color: var(--accent-border);
 		color: var(--text-primary);
 		background: var(--bg-base);
+		transform: translateY(-2px);
 	}
 
 	/* Right: 3 Rarest Achievements */
@@ -2394,12 +2498,14 @@
 		min-width: 0;
 		transition:
 			border-color 0.16s var(--ease-out),
-			background 0.16s var(--ease-out);
+			background 0.16s var(--ease-out),
+			transform 0.18s var(--ease-out);
 	}
 
 	.ach-slot-card:hover {
 		border-color: var(--border-hover);
 		background: var(--bg-surface-elevated);
+		transform: translateY(-2px);
 	}
 
 	.ach-slot-icon,
@@ -2408,6 +2514,10 @@
 		height: 48px;
 		border-radius: 10px;
 		flex-shrink: 0;
+		transition:
+			transform 0.2s var(--ease-out),
+			border-color 0.2s var(--ease-out),
+			box-shadow 0.2s var(--ease-out);
 	}
 
 	.ach-slot-icon {
@@ -2424,6 +2534,70 @@
 		color: var(--text-secondary);
 		font-size: 14px;
 		font-weight: 700;
+	}
+
+	/* Light, visible rarity glow on showcased rarest achievement icons */
+	.ach-slot-icon.has-rarity-glow,
+	.ach-slot-fallback.has-rarity-glow {
+		border: 1px solid color-mix(in srgb, var(--rarity-color) 48%, transparent);
+		box-shadow:
+			0 0 12px color-mix(in srgb, var(--rarity-color) 34%, transparent),
+			0 0 4px color-mix(in srgb, var(--rarity-color) 24%, transparent);
+	}
+
+	.ach-slot-icon.has-rarity-glow[data-rarity='common'],
+	.ach-slot-fallback.has-rarity-glow[data-rarity='common'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 26%, transparent);
+		box-shadow: 0 0 10px color-mix(in srgb, var(--rarity-color) 16%, transparent);
+	}
+
+	.ach-slot-icon.has-rarity-glow:is(
+			[data-rarity='epic'],
+			[data-rarity='legendary'],
+			[data-rarity='mythic']
+		),
+	.ach-slot-fallback.has-rarity-glow:is(
+			[data-rarity='epic'],
+			[data-rarity='legendary'],
+			[data-rarity='mythic']
+		) {
+		border-color: color-mix(in srgb, var(--rarity-color) 62%, transparent);
+		box-shadow:
+			0 0 15px color-mix(in srgb, var(--rarity-color) 42%, transparent),
+			0 0 5px color-mix(in srgb, var(--rarity-color) 28%, transparent);
+	}
+
+	.ach-slot-card:hover .ach-slot-icon.has-rarity-glow,
+	.ach-slot-card:hover .ach-slot-fallback.has-rarity-glow {
+		transform: scale(1.045);
+		border-color: color-mix(in srgb, var(--rarity-color) 68%, transparent);
+		box-shadow:
+			0 0 16px color-mix(in srgb, var(--rarity-color) 46%, transparent),
+			0 0 6px color-mix(in srgb, var(--rarity-color) 32%, transparent);
+	}
+
+	.ach-slot-card:hover .ach-slot-icon.has-rarity-glow[data-rarity='common'],
+	.ach-slot-card:hover .ach-slot-fallback.has-rarity-glow[data-rarity='common'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 38%, transparent);
+		box-shadow: 0 0 12px color-mix(in srgb, var(--rarity-color) 24%, transparent);
+	}
+
+	.ach-slot-card:hover
+		.ach-slot-icon.has-rarity-glow:is(
+			[data-rarity='epic'],
+			[data-rarity='legendary'],
+			[data-rarity='mythic']
+		),
+	.ach-slot-card:hover
+		.ach-slot-fallback.has-rarity-glow:is(
+			[data-rarity='epic'],
+			[data-rarity='legendary'],
+			[data-rarity='mythic']
+		) {
+		border-color: color-mix(in srgb, var(--rarity-color) 76%, transparent);
+		box-shadow:
+			0 0 20px color-mix(in srgb, var(--rarity-color) 54%, transparent),
+			0 0 8px color-mix(in srgb, var(--rarity-color) 36%, transparent);
 	}
 
 	.ach-slot-info {
@@ -2532,13 +2706,15 @@
 		transition:
 			border-color 0.16s var(--ease-out),
 			color 0.16s var(--ease-out),
-			background 0.16s var(--ease-out);
+			background 0.16s var(--ease-out),
+			transform 0.18s var(--ease-out);
 	}
 
 	.ach-slot-empty:hover {
-		border-color: rgba(255, 255, 255, 0.28);
+		border-color: var(--accent-border);
 		color: var(--text-primary);
 		background: var(--bg-base);
+		transform: translateY(-2px);
 	}
 
 	.empty-plus {
@@ -2572,6 +2748,7 @@
 		background: rgba(0, 0, 0, 0.72);
 		backdrop-filter: blur(12px);
 		-webkit-backdrop-filter: blur(12px);
+		animation: pickerFadeIn 180ms var(--ease-out);
 	}
 
 	.picker-backdrop {
@@ -2596,6 +2773,7 @@
 		display: flex;
 		flex-direction: column;
 		overflow: hidden;
+		animation: pickerScaleIn 240ms var(--ease-spring);
 	}
 
 	.picker-header {
@@ -2646,10 +2824,13 @@
 		background: var(--bg-floating-solid);
 		border: 1px solid var(--border-subtle);
 		color: var(--text-muted);
+		transition:
+			border-color 0.16s var(--ease-out),
+			color 0.16s var(--ease-out);
 	}
 
 	.picker-search:focus-within {
-		border-color: var(--border-hover);
+		border-color: var(--accent-border);
 		color: var(--text-primary);
 	}
 
@@ -2689,17 +2870,19 @@
 		cursor: pointer;
 		transition:
 			background 0.14s var(--ease-out),
-			border-color 0.14s var(--ease-out);
+			border-color 0.14s var(--ease-out),
+			transform 0.14s var(--ease-out);
 	}
 
 	.picker-row:hover:not(:disabled) {
 		background: var(--bg-surface-elevated);
 		border-color: var(--border-subtle);
+		transform: translateX(2px);
 	}
 
 	.picker-row.is-current {
 		background: var(--bg-surface-elevated);
-		border-color: var(--border-hover);
+		border-color: var(--accent-border);
 	}
 
 	.picker-row:disabled {
@@ -2713,6 +2896,10 @@
 		height: 38px;
 		border-radius: 8px;
 		flex-shrink: 0;
+		transition:
+			transform 0.18s var(--ease-out),
+			border-color 0.18s var(--ease-out),
+			box-shadow 0.18s var(--ease-out);
 	}
 
 	.picker-thumb {
@@ -2728,6 +2915,70 @@
 		color: var(--text-secondary);
 		font-size: 12px;
 		font-weight: 700;
+	}
+
+	/* Light, visible rarity glow on achievement picker rows */
+	.picker-thumb.has-rarity-glow,
+	.picker-fallback.has-rarity-glow {
+		border: 1px solid color-mix(in srgb, var(--rarity-color) 46%, transparent);
+		box-shadow:
+			0 0 10px color-mix(in srgb, var(--rarity-color) 30%, transparent),
+			0 0 3px color-mix(in srgb, var(--rarity-color) 20%, transparent);
+	}
+
+	.picker-thumb.has-rarity-glow[data-rarity='common'],
+	.picker-fallback.has-rarity-glow[data-rarity='common'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 24%, transparent);
+		box-shadow: 0 0 8px color-mix(in srgb, var(--rarity-color) 14%, transparent);
+	}
+
+	.picker-thumb.has-rarity-glow:is(
+			[data-rarity='epic'],
+			[data-rarity='legendary'],
+			[data-rarity='mythic']
+		),
+	.picker-fallback.has-rarity-glow:is(
+			[data-rarity='epic'],
+			[data-rarity='legendary'],
+			[data-rarity='mythic']
+		) {
+		border-color: color-mix(in srgb, var(--rarity-color) 60%, transparent);
+		box-shadow:
+			0 0 12px color-mix(in srgb, var(--rarity-color) 38%, transparent),
+			0 0 4px color-mix(in srgb, var(--rarity-color) 25%, transparent);
+	}
+
+	.picker-row:hover:not(:disabled) .picker-thumb.has-rarity-glow,
+	.picker-row:hover:not(:disabled) .picker-fallback.has-rarity-glow {
+		transform: scale(1.04);
+		border-color: color-mix(in srgb, var(--rarity-color) 66%, transparent);
+		box-shadow:
+			0 0 13px color-mix(in srgb, var(--rarity-color) 42%, transparent),
+			0 0 5px color-mix(in srgb, var(--rarity-color) 28%, transparent);
+	}
+
+	.picker-row:hover:not(:disabled) .picker-thumb.has-rarity-glow[data-rarity='common'],
+	.picker-row:hover:not(:disabled) .picker-fallback.has-rarity-glow[data-rarity='common'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 36%, transparent);
+		box-shadow: 0 0 10px color-mix(in srgb, var(--rarity-color) 20%, transparent);
+	}
+
+	.picker-row:hover:not(:disabled)
+		.picker-thumb.has-rarity-glow:is(
+			[data-rarity='epic'],
+			[data-rarity='legendary'],
+			[data-rarity='mythic']
+		),
+	.picker-row:hover:not(:disabled)
+		.picker-fallback.has-rarity-glow:is(
+			[data-rarity='epic'],
+			[data-rarity='legendary'],
+			[data-rarity='mythic']
+		) {
+		border-color: color-mix(in srgb, var(--rarity-color) 74%, transparent);
+		box-shadow:
+			0 0 15px color-mix(in srgb, var(--rarity-color) 50%, transparent),
+			0 0 6px color-mix(in srgb, var(--rarity-color) 32%, transparent);
 	}
 
 	.picker-row-info {
@@ -2771,6 +3022,45 @@
 		text-align: center;
 		color: var(--text-muted);
 		font-size: 13px;
+	}
+
+	@keyframes toastIn {
+		from {
+			opacity: 0;
+			transform: translateY(4px) scale(0.96);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0) scale(1);
+		}
+	}
+
+	@keyframes pickerFadeIn {
+		from {
+			opacity: 0;
+		}
+		to {
+			opacity: 1;
+		}
+	}
+
+	@keyframes pickerScaleIn {
+		from {
+			opacity: 0;
+			transform: scale(0.96) translateY(8px);
+		}
+		to {
+			opacity: 1;
+			transform: scale(1) translateY(0);
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.showcase-toast,
+		.picker-overlay,
+		.picker-modal {
+			animation: none;
+		}
 	}
 
 	/* Responsive */

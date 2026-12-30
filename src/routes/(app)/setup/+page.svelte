@@ -14,7 +14,15 @@
 	let previewAudio = $state<HTMLAudioElement | null>(null);
 	let previewingSound = $state('');
 
-	const accentPresets = ['#c8a96e', '#4ac8ff', '#3ddc84', '#a78bfa', '#ff6b6b', '#fb923c'] as const;
+	const accentPresets = [
+		'#ffffff',
+		'#c8a96e',
+		'#4ac8ff',
+		'#3ddc84',
+		'#a78bfa',
+		'#ff6b6b',
+		'#fb923c'
+	] as const;
 	const soundValues = [
 		'none',
 		'PS4.mp3',
@@ -313,25 +321,35 @@
 				<legend>{$i18n.t('setup.accent')}</legend>
 				<div class="accent-row">
 					{#each accentPresets as preset (preset)}
+						{@const isMonochrome = preset === '#ffffff'}
 						<button
 							type="button"
 							class="swatch"
-							class:active={draft.accentColor === preset}
-							style="background: {preset};"
+							class:is-monochrome={isMonochrome}
+							class:active={isMonochrome
+								? !draft.accentColor.trim() ||
+									draft.accentColor.toLowerCase() === '#ffffff' ||
+									draft.accentColor.toLowerCase() === '#18181b'
+								: draft.accentColor.toLowerCase() === preset.toLowerCase()}
+							style="background: {isMonochrome
+								? 'linear-gradient(135deg, #ffffff 50%, #18181b 50%)'
+								: preset};"
 							onclick={() => (draft.accentColor = preset)}
-							aria-label={preset === '#c8a96e'
-								? $i18n.t('settings.accent.gold')
-								: preset === '#4ac8ff'
-									? $i18n.t('settings.accent.blue')
-									: preset === '#3ddc84'
-										? $i18n.t('settings.accent.green')
-										: preset === '#a78bfa'
-											? $i18n.t('settings.accent.purple')
-											: preset === '#ff6b6b'
-												? $i18n.t('settings.accent.red')
-												: preset === '#fb923c'
-													? $i18n.t('settings.accent.orange')
-													: preset}
+							aria-label={preset === '#ffffff'
+								? $i18n.t('settings.accent.monochrome')
+								: preset === '#c8a96e'
+									? $i18n.t('settings.accent.gold')
+									: preset === '#4ac8ff'
+										? $i18n.t('settings.accent.blue')
+										: preset === '#3ddc84'
+											? $i18n.t('settings.accent.green')
+											: preset === '#a78bfa'
+												? $i18n.t('settings.accent.purple')
+												: preset === '#ff6b6b'
+													? $i18n.t('settings.accent.red')
+													: preset === '#fb923c'
+														? $i18n.t('settings.accent.orange')
+														: preset}
 						></button>
 					{/each}
 					<input
@@ -363,6 +381,18 @@
 		display: flex;
 		flex-direction: column;
 		gap: 18px;
+		animation: setup-enter var(--dur-med) var(--ease-out) backwards;
+	}
+
+	@keyframes setup-enter {
+		from {
+			opacity: 0;
+			transform: translateY(10px);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
 	}
 
 	.page-header h1 {
@@ -401,6 +431,11 @@
 		border: 1px solid var(--border-subtle);
 		border-radius: var(--radius-lg);
 		padding: 22px;
+		transition: border-color var(--dur-fast) var(--ease-out);
+	}
+
+	.section:hover {
+		border-color: var(--border-hover);
 	}
 
 	.section h2 {
@@ -449,10 +484,11 @@
 		padding: 0 12px;
 		font-size: 13px;
 		outline: none;
+		transition: border-color var(--dur-fast) var(--ease-out);
 	}
 
 	.control:focus {
-		border-color: var(--border-hover);
+		border-color: var(--accent-border);
 	}
 
 	.control option {
@@ -469,6 +505,7 @@
 		color: var(--text-muted);
 		text-decoration: none;
 		width: fit-content;
+		transition: color var(--dur-fast) var(--ease-out);
 	}
 
 	.setup-link:hover {
@@ -496,12 +533,22 @@
 		font-size: 11px;
 		font-weight: 500;
 		cursor: pointer;
+		transition:
+			background var(--dur-fast) var(--ease-out),
+			color var(--dur-fast) var(--ease-out),
+			box-shadow var(--dur-fast) var(--ease-out);
+	}
+
+	.pos-btn:hover:not(.active) {
+		color: var(--text-primary);
+		background: var(--surface-hover);
 	}
 
 	.pos-btn.active {
 		background: var(--active-bg);
 		color: var(--active-text);
 		font-weight: 600;
+		box-shadow: 0 2px 8px var(--accent-glow);
 	}
 
 	.sound-row,
@@ -525,10 +572,19 @@
 		color: var(--text-secondary);
 		cursor: pointer;
 		flex-shrink: 0;
+		transition:
+			color var(--dur-fast) var(--ease-out),
+			border-color var(--dur-fast) var(--ease-out),
+			background var(--dur-fast) var(--ease-out);
 	}
 
-	.icon-btn.active,
-	.icon-btn:hover:not(:disabled) {
+	.icon-btn.active {
+		background: var(--active-bg);
+		color: var(--active-text);
+		border-color: var(--active-bg);
+	}
+
+	.icon-btn:hover:not(:disabled):not(.active) {
 		color: var(--text-primary);
 		border-color: var(--border-hover);
 	}
@@ -544,6 +600,10 @@
 		font-size: 12px;
 		font-weight: 600;
 		cursor: pointer;
+		transition:
+			color var(--dur-fast) var(--ease-out),
+			border-color var(--dur-fast) var(--ease-out),
+			background var(--dur-fast) var(--ease-out);
 	}
 
 	.secondary-btn:hover {
@@ -571,12 +631,22 @@
 		font-size: 12px;
 		font-weight: 500;
 		cursor: pointer;
+		transition:
+			background var(--dur-fast) var(--ease-out),
+			color var(--dur-fast) var(--ease-out),
+			box-shadow var(--dur-fast) var(--ease-out);
+	}
+
+	.theme-toggle button:hover:not(.active) {
+		color: var(--text-primary);
+		background: var(--surface-hover);
 	}
 
 	.theme-toggle button.active {
 		background: var(--active-bg);
 		color: var(--active-text);
 		font-weight: 600;
+		box-shadow: 0 2px 8px var(--accent-glow);
 	}
 
 	.swatch {
@@ -585,10 +655,23 @@
 		border-radius: 50%;
 		border: 2px solid transparent;
 		cursor: pointer;
+		transition:
+			transform var(--dur-fast) var(--ease-spring),
+			border-color var(--dur-fast) var(--ease-out),
+			box-shadow var(--dur-fast) var(--ease-out);
+	}
+
+	.swatch.is-monochrome {
+		border-color: var(--border-hover);
+	}
+
+	.swatch:hover {
+		transform: scale(1.12);
 	}
 
 	.swatch.active {
 		border-color: var(--text-primary);
+		box-shadow: 0 0 0 2px var(--bg-surface);
 		transform: scale(1.1);
 	}
 
@@ -618,14 +701,32 @@
 		font-size: 13.5px;
 		font-weight: 600;
 		cursor: pointer;
+		transition:
+			opacity var(--dur-fast) var(--ease-out),
+			transform var(--dur-fast) var(--ease-out),
+			box-shadow var(--dur-fast) var(--ease-out);
 	}
 
 	.save-btn:hover:not(:disabled) {
-		opacity: 0.9;
+		opacity: 0.92;
+		transform: translateY(-1px);
+		box-shadow: 0 4px 14px var(--accent-glow);
 	}
 
 	.save-btn:disabled {
 		opacity: 0.55;
 		cursor: not-allowed;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.setup-page {
+			animation: none;
+		}
+
+		.swatch:hover,
+		.swatch.active,
+		.save-btn:hover:not(:disabled) {
+			transform: none;
+		}
 	}
 </style>

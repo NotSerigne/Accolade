@@ -95,8 +95,10 @@
 		cursor: pointer;
 		flex-shrink: 0;
 		transition:
-			background 0.16s var(--ease-out),
-			color 0.16s var(--ease-out);
+			background var(--dur-fast) var(--ease-out),
+			color var(--dur-fast) var(--ease-out),
+			transform var(--dur-fast) var(--ease-out),
+			box-shadow var(--dur-fast) var(--ease-out);
 	}
 
 	.is-sm .pill-btn {
@@ -114,24 +116,29 @@
 		background: var(--active-bg);
 		color: var(--active-text);
 		font-weight: 600;
+		box-shadow: 0 2px 8px var(--accent-glow);
 	}
 
 	.pill-count {
 		font-size: 11px;
 		font-weight: 600;
 		color: var(--text-muted);
+		transition: color var(--dur-fast) var(--ease-out);
 	}
 
 	.pill-btn.active .pill-count {
-		color: rgba(27, 27, 27, 0.65);
-	}
-
-	:global([data-theme='light']) .pill-btn.active .pill-count {
-		color: rgba(255, 255, 255, 0.72);
+		color: color-mix(in srgb, var(--active-text) 72%, transparent);
 	}
 
 	.pill-suffix {
 		font-size: 11px;
 		opacity: 0.75;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.pill-btn,
+		.pill-count {
+			transition: none;
+		}
 	}
 </style>

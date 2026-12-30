@@ -98,7 +98,12 @@
 					<small>/{mapAchievements.length}</small>
 				</div>
 
-				<div class="map-icon">
+				<div
+					class="map-icon"
+					class:has-rarity-glow={isUnlocked && hasPct}
+					data-rarity={isUnlocked && hasPct ? tier : undefined}
+					style:--rarity-color={isUnlocked && hasPct ? rarityColor : undefined}
+				>
 					{#if isMasked}
 						<svg
 							width="16"
@@ -269,8 +274,8 @@
 	.map-overall-fill {
 		height: 100%;
 		border-radius: inherit;
-		background: var(--text-primary);
-		transition: width 0.3s var(--ease-out);
+		background: var(--accent);
+		transition: width var(--dur-slow, 350ms) var(--ease-out);
 	}
 
 	.map-overall-fill.is-completed {
@@ -305,9 +310,10 @@
 		text-align: left;
 		cursor: pointer;
 		transition:
-			border-color 0.16s var(--ease-out),
-			background 0.16s var(--ease-out),
-			transform 0.16s var(--ease-out);
+			border-color var(--dur-fast, 160ms) var(--ease-out),
+			background var(--dur-fast, 160ms) var(--ease-out),
+			transform var(--dur-fast, 160ms) var(--ease-out),
+			box-shadow var(--dur-med, 220ms) var(--ease-out);
 	}
 
 	.map-card:hover {
@@ -318,6 +324,14 @@
 
 	.map-card.unlocked {
 		border-color: var(--border-hover);
+	}
+
+	.map-card.unlocked:hover {
+		border-color: var(--accent-border, var(--border-hover));
+	}
+
+	.map-card.is-game-completed:hover {
+		border-color: rgba(234, 179, 8, 0.55);
 	}
 
 	.map-index {
@@ -334,6 +348,10 @@
 		background: var(--bg-floating-solid);
 		font-size: 12px;
 		font-weight: 700;
+		transition:
+			border-color var(--dur-fast, 160ms) var(--ease-out),
+			color var(--dur-fast, 160ms) var(--ease-out),
+			transform var(--dur-fast, 160ms) var(--ease-out);
 	}
 
 	.map-index small {
@@ -343,8 +361,8 @@
 	}
 
 	.map-index.unlocked {
-		border-color: rgba(255, 255, 255, 0.28);
-		color: var(--text-primary);
+		border-color: var(--accent-border, color-mix(in srgb, var(--accent) 45%, transparent));
+		color: var(--accent);
 	}
 
 	.map-index.is-completed {
@@ -364,6 +382,56 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
+		transition:
+			transform var(--dur-fast, 160ms) var(--ease-out),
+			box-shadow var(--dur-med, 220ms) var(--ease-out),
+			border-color var(--dur-med, 220ms) var(--ease-out);
+	}
+
+	.map-icon.has-rarity-glow {
+		border-color: color-mix(in srgb, var(--rarity-color) 42%, transparent);
+		box-shadow:
+			0 0 10px color-mix(in srgb, var(--rarity-color) 28%, transparent),
+			0 0 3px color-mix(in srgb, var(--rarity-color) 18%, transparent);
+	}
+
+	.map-icon.has-rarity-glow[data-rarity='common'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 22%, transparent);
+		box-shadow: 0 0 8px color-mix(in srgb, var(--rarity-color) 13%, transparent);
+	}
+
+	.map-icon.has-rarity-glow[data-rarity='epic'],
+	.map-icon.has-rarity-glow[data-rarity='legendary'],
+	.map-icon.has-rarity-glow[data-rarity='mythic'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 54%, transparent);
+		box-shadow:
+			0 0 13px color-mix(in srgb, var(--rarity-color) 36%, transparent),
+			0 0 4px color-mix(in srgb, var(--rarity-color) 24%, transparent);
+	}
+
+	.map-card:hover .map-icon {
+		transform: scale(1.04);
+	}
+
+	.map-card:hover .map-icon.has-rarity-glow {
+		border-color: color-mix(in srgb, var(--rarity-color) 58%, transparent);
+		box-shadow:
+			0 0 14px color-mix(in srgb, var(--rarity-color) 38%, transparent),
+			0 0 5px color-mix(in srgb, var(--rarity-color) 26%, transparent);
+	}
+
+	.map-card:hover .map-icon.has-rarity-glow[data-rarity='common'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 32%, transparent);
+		box-shadow: 0 0 10px color-mix(in srgb, var(--rarity-color) 20%, transparent);
+	}
+
+	.map-card:hover .map-icon.has-rarity-glow[data-rarity='epic'],
+	.map-card:hover .map-icon.has-rarity-glow[data-rarity='legendary'],
+	.map-card:hover .map-icon.has-rarity-glow[data-rarity='mythic'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 70%, transparent);
+		box-shadow:
+			0 0 17px color-mix(in srgb, var(--rarity-color) 46%, transparent),
+			0 0 6px color-mix(in srgb, var(--rarity-color) 32%, transparent);
 	}
 
 	.map-icon img {
@@ -451,10 +519,11 @@
 		height: 100%;
 		border-radius: inherit;
 		background: var(--text-muted);
+		transition: width var(--dur-slow, 350ms) var(--ease-out);
 	}
 
 	.map-rarity-fill.unlocked {
-		background: var(--text-primary);
+		background: var(--accent);
 	}
 
 	.map-rarity-fill.is-completed {
@@ -472,6 +541,14 @@
 		color: var(--text-muted);
 		background: var(--bg-floating-solid);
 		border: 1px solid var(--border-subtle);
+		transition:
+			transform var(--dur-fast, 160ms) var(--ease-out),
+			background var(--dur-fast, 160ms) var(--ease-out),
+			border-color var(--dur-fast, 160ms) var(--ease-out);
+	}
+
+	.map-card:hover .map-status {
+		transform: scale(1.06);
 	}
 
 	.map-status.unlocked {
@@ -484,5 +561,22 @@
 		background: var(--gold);
 		color: #1b1b1b;
 		border-color: transparent;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.map-overall-fill,
+		.map-card,
+		.map-index,
+		.map-icon,
+		.map-rarity-fill,
+		.map-status {
+			transition: none;
+		}
+
+		.map-card:hover,
+		.map-card:hover .map-icon,
+		.map-card:hover .map-status {
+			transform: none;
+		}
 	}
 </style>

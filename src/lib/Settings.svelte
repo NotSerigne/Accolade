@@ -31,6 +31,7 @@
 	import { settingsOpen } from '$lib/stores/ui.js';
 	import { updateState, checkForUpdates } from '$lib/stores/update.js';
 	import { refreshSteamUser, steamUser } from '$lib/stores/user.js';
+	import { calibrateAccentForTheme } from '$lib/utils/achievementHelpers.js';
 
 	type SettingsTab = 'steam' | 'paths' | 'notifications' | 'behavior' | 'appearance' | 'backup';
 	type NoticeKind = 'success' | 'error' | 'info';
@@ -61,6 +62,23 @@
 	let isRecordingHudShortcut = $state(false);
 	let appVersion = $state('');
 	let customSounds = $state<Array<{ filename: string; path: string }>>([]);
+	let systemPrefersDark = $state(
+		typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: dark)').matches : true
+	);
+
+	const resolvedPreviewTheme = $derived<'dark' | 'light'>(
+		draft.theme === 'system' ? (systemPrefersDark ? 'dark' : 'light') : draft.theme
+	);
+
+	const previewAccent = $derived.by(() => {
+		const raw = draft.accentColor.trim().toLowerCase();
+		if (!raw || raw === '#ffffff' || raw === '#18181b') {
+			return resolvedPreviewTheme === 'light'
+				? { accent: '#18181b', text: '#ffffff' }
+				: { accent: '#ffffff', text: '#1b1b1b' };
+		}
+		return calibrateAccentForTheme(draft.accentColor, resolvedPreviewTheme);
+	});
 
 	const categoryTabs = $derived<FilterPillItem[]>([
 		{ id: 'steam', label: $i18n.t('settings.tab.steam') },
@@ -99,6 +117,7 @@
 	]);
 
 	const accentPresets = [
+		{ labelKey: 'settings.accent.monochrome', value: '#ffffff' },
 		{ labelKey: 'settings.accent.gold', value: '#c8a96e' },
 		{ labelKey: 'settings.accent.blue', value: '#4ac8ff' },
 		{ labelKey: 'settings.accent.green', value: '#3ddc84' },
@@ -263,6 +282,17 @@
 			if (noticeTimer) clearTimeout(noticeTimer);
 			stopPreviewAudio();
 		};
+	});
+
+	$effect(() => {
+		if (typeof window === 'undefined') return;
+		const mq = window.matchMedia('(prefers-color-scheme: dark)');
+		systemPrefersDark = mq.matches;
+		const onChange = (e: MediaQueryListEvent) => {
+			systemPrefersDark = e.matches;
+		};
+		mq.addEventListener('change', onChange);
+		return () => mq.removeEventListener('change', onChange);
 	});
 
 	$effect(() => {
@@ -725,401 +755,751 @@
 	{/if}
 
 	<div class="settings-body">
-		{#if activeTab === 'steam'}
-			<BentoCard title={$i18n.t('setup.steam')} padding="md">
-				<div class="card-rows">
-					<div class="setting-row">
-						<div class="setting-info">
-							<label class="setting-name" for="setting-steam-id">{$i18n.t('setup.steamId')}</label>
-							<p class="setting-desc">{$i18n.t('settings.profile')}</p>
-						</div>
-						<input
-							id="setting-steam-id"
-							class="text-input mono tabular-nums"
-							type="text"
-							placeholder="7656119XXXXXXXXXX"
-							bind:value={draft.steamId}
-						/>
-					</div>
-
-					<div class="setting-row">
-						<div class="setting-info">
-							<label class="setting-name" for="setting-steam-key"
-								>{$i18n.t('setup.steamApiKey')}</label
-							>
-							<p class="setting-desc">{$i18n.t('settings.apiKeyNeeded')}</p>
-						</div>
-						<div class="secret-wrap">
-							<input
-								id="setting-steam-key"
-								class="text-input mono"
-								type={apiKeyVisible ? 'text' : 'password'}
-								placeholder="XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
-								bind:value={draft.steamApiKey}
-							/>
-							<button
-								type="button"
-								class="icon-btn"
-								onclick={() => (apiKeyVisible = !apiKeyVisible)}
-								title={apiKeyVisible
-									? $i18n.t('settings.apiKeyHide')
-									: $i18n.t('settings.apiKeyShow')}
-								aria-label={apiKeyVisible
-									? $i18n.t('settings.apiKeyHide')
-									: $i18n.t('settings.apiKeyShow')}
-							>
-								{#if apiKeyVisible}
-									<svg
-										width="14"
-										height="14"
-										viewBox="0 0 24 24"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="2"
-										aria-hidden="true"
+		{#key activeTab}
+			<div class="settings-tab-panel">
+				{#if activeTab === 'steam'}
+					<BentoCard title={$i18n.t('setup.steam')} padding="md">
+						<div class="card-rows">
+							<div class="setting-row">
+								<div class="setting-info">
+									<label class="setting-name" for="setting-steam-id"
+										>{$i18n.t('setup.steamId')}</label
 									>
-										<path
-											d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"
-										/>
-										<path
-											d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"
-										/>
-										<line x1="1" y1="1" x2="23" y2="23" />
-									</svg>
-								{:else}
-									<svg
-										width="14"
-										height="14"
-										viewBox="0 0 24 24"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="2"
-										aria-hidden="true"
-									>
-										<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-										<circle cx="12" cy="12" r="3" />
-									</svg>
-								{/if}
-							</button>
-						</div>
-					</div>
-
-					<div class="setting-row">
-						<div class="setting-info">
-							<label class="setting-name" for="setting-sgdb-key"
-								>{$i18n.t('setup.sgdbApiKey')}</label
-							>
-							<p class="setting-desc">{$i18n.t('settings.apiKeyOptional')}</p>
-						</div>
-						<div class="secret-wrap">
-							<input
-								id="setting-sgdb-key"
-								class="text-input mono"
-								type={sgdbKeyVisible ? 'text' : 'password'}
-								placeholder="XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
-								bind:value={draft.steamGridDbApiKey}
-							/>
-							<button
-								type="button"
-								class="icon-btn"
-								onclick={() => (sgdbKeyVisible = !sgdbKeyVisible)}
-								title={sgdbKeyVisible
-									? $i18n.t('settings.apiKeyHide')
-									: $i18n.t('settings.apiKeyShow')}
-								aria-label={sgdbKeyVisible
-									? $i18n.t('settings.apiKeyHide')
-									: $i18n.t('settings.apiKeyShow')}
-							>
-								{#if sgdbKeyVisible}
-									<svg
-										width="14"
-										height="14"
-										viewBox="0 0 24 24"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="2"
-										aria-hidden="true"
-									>
-										<path
-											d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"
-										/>
-										<path
-											d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"
-										/>
-										<line x1="1" y1="1" x2="23" y2="23" />
-									</svg>
-								{:else}
-									<svg
-										width="14"
-										height="14"
-										viewBox="0 0 24 24"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="2"
-										aria-hidden="true"
-									>
-										<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-										<circle cx="12" cy="12" r="3" />
-									</svg>
-								{/if}
-							</button>
-						</div>
-					</div>
-				</div>
-			</BentoCard>
-
-			<BentoCard title="RetroAchievements" padding="md">
-				<div class="card-rows">
-					<div class="setting-row">
-						<div class="setting-info">
-							<label class="setting-name" for="setting-ra-user"
-								>{$i18n.t('settings.username')}</label
-							>
-							<p class="setting-desc">{$i18n.t('settings.raUsernameHint')}</p>
-						</div>
-						<input
-							id="setting-ra-user"
-							class="text-input"
-							type="text"
-							placeholder={$i18n.t('settings.usernamePlaceholder')}
-							bind:value={draft.raUsername}
-						/>
-					</div>
-
-					<div class="setting-row">
-						<div class="setting-info">
-							<label class="setting-name" for="setting-ra-key">{$i18n.t('settings.raApiKey')}</label
-							>
-							<p class="setting-desc">{$i18n.t('settings.raApiKeyDesc')}</p>
-						</div>
-						<div class="secret-wrap">
-							<input
-								id="setting-ra-key"
-								class="text-input mono"
-								type={raKeyVisible ? 'text' : 'password'}
-								placeholder="XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
-								bind:value={draft.raApiKey}
-							/>
-							<button
-								type="button"
-								class="icon-btn"
-								onclick={() => (raKeyVisible = !raKeyVisible)}
-								title={raKeyVisible
-									? $i18n.t('settings.apiKeyHide')
-									: $i18n.t('settings.apiKeyShow')}
-								aria-label={raKeyVisible
-									? $i18n.t('settings.apiKeyHide')
-									: $i18n.t('settings.apiKeyShow')}
-							>
-								{#if raKeyVisible}
-									<svg
-										width="14"
-										height="14"
-										viewBox="0 0 24 24"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="2"
-										aria-hidden="true"
-									>
-										<path
-											d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"
-										/>
-										<path
-											d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"
-										/>
-										<line x1="1" y1="1" x2="23" y2="23" />
-									</svg>
-								{:else}
-									<svg
-										width="14"
-										height="14"
-										viewBox="0 0 24 24"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="2"
-										aria-hidden="true"
-									>
-										<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-										<circle cx="12" cy="12" r="3" />
-									</svg>
-								{/if}
-							</button>
-						</div>
-					</div>
-				</div>
-			</BentoCard>
-		{:else if activeTab === 'paths'}
-			<BentoCard
-				title={$i18n.t('settings.searchPaths')}
-				subtitle={$i18n.t('settings.searchPathsDesc')}
-				padding="md"
-			>
-				<div class="paths-list">
-					{#each draft.searchPaths as path (path)}
-						<div class="path-row">
-							<svg
-								width="14"
-								height="14"
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="2"
-								class="path-icon"
-								aria-hidden="true"
-							>
-								<path
-									d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"
+									<p class="setting-desc">{$i18n.t('settings.profile')}</p>
+								</div>
+								<input
+									id="setting-steam-id"
+									class="text-input mono tabular-nums"
+									type="text"
+									placeholder="7656119XXXXXXXXXX"
+									bind:value={draft.steamId}
 								/>
-							</svg>
-							<span class="path-text">{path}</span>
-							<button
-								type="button"
-								class="path-remove-btn"
-								onclick={() => removePath(path)}
-								title={$i18n.t('button.remove')}
-								aria-label={$i18n.t('button.remove')}
-							>
-								<svg
-									width="12"
-									height="12"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									stroke-width="2.4"
-									aria-hidden="true"
-								>
-									<line x1="18" y1="6" x2="6" y2="18" />
-									<line x1="6" y1="6" x2="18" y2="18" />
-								</svg>
-							</button>
-						</div>
-					{/each}
+							</div>
 
-					{#if draft.searchPaths.length === 0}
-						<p class="paths-empty">{$i18n.t('settings.searchPathsEmpty')}</p>
-					{/if}
-				</div>
-
-				<div class="paths-footer">
-					<button type="button" class="surface-btn" onclick={addPath}>
-						<svg
-							width="14"
-							height="14"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2.3"
-							aria-hidden="true"
-						>
-							<line x1="12" y1="5" x2="12" y2="19" />
-							<line x1="5" y1="12" x2="19" y2="12" />
-						</svg>
-						<span>{$i18n.t('settings.addFolder')}</span>
-					</button>
-				</div>
-			</BentoCard>
-		{:else if activeTab === 'notifications'}
-			<BentoCard
-				title={$i18n.t('settings.position')}
-				subtitle={$i18n.t('settings.positionDesc')}
-				padding="md"
-			>
-				<div class="notif-grid-layout">
-					<div class="position-grid">
-						<div class="grid-guide vertical" aria-hidden="true"></div>
-						<div class="grid-guide horizontal" aria-hidden="true"></div>
-						{#each positionOptions as pos (pos.value)}
-							<button
-								type="button"
-								class="pos-btn"
-								style={pos.style}
-								class:active={draft.windowPosition === pos.value}
-								onclick={() => setWindowPosition(pos.value)}
-							>
-								{$i18n.t(pos.labelKey)}
-							</button>
-						{/each}
-					</div>
-
-					<div class="sound-stack">
-						{#each soundSlots as slot (slot.key)}
-							<div class="sound-group">
-								<span class="micro-label">{$i18n.t(slot.labelKey)}</span>
-								<div class="sound-row">
-									<select class="select-input" bind:value={draft[slot.key]}>
-										{#each soundOptions as opt (opt.value)}
-											<option value={opt.value}
-												>{opt.labelKey ? $i18n.t(opt.labelKey) : opt.label}</option
-											>
-										{/each}
-										{#each customSounds as cs (cs.path)}
-											<option value={'custom:' + cs.path}>{cs.filename}</option>
-										{/each}
-									</select>
+							<div class="setting-row">
+								<div class="setting-info">
+									<label class="setting-name" for="setting-steam-key"
+										>{$i18n.t('setup.steamApiKey')}</label
+									>
+									<p class="setting-desc">{$i18n.t('settings.apiKeyNeeded')}</p>
+								</div>
+								<div class="secret-wrap">
+									<input
+										id="setting-steam-key"
+										class="text-input mono"
+										type={apiKeyVisible ? 'text' : 'password'}
+										placeholder="XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+										bind:value={draft.steamApiKey}
+									/>
 									<button
 										type="button"
 										class="icon-btn"
-										onclick={() => handleImportSound(slot.key)}
-										title={$i18n.t('settings.importSound')}
-										aria-label={$i18n.t('settings.importSound')}
+										onclick={() => (apiKeyVisible = !apiKeyVisible)}
+										title={apiKeyVisible
+											? $i18n.t('settings.apiKeyHide')
+											: $i18n.t('settings.apiKeyShow')}
+										aria-label={apiKeyVisible
+											? $i18n.t('settings.apiKeyHide')
+											: $i18n.t('settings.apiKeyShow')}
+									>
+										{#if apiKeyVisible}
+											<svg
+												width="14"
+												height="14"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="2"
+												aria-hidden="true"
+											>
+												<path
+													d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"
+												/>
+												<path
+													d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"
+												/>
+												<line x1="1" y1="1" x2="23" y2="23" />
+											</svg>
+										{:else}
+											<svg
+												width="14"
+												height="14"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="2"
+												aria-hidden="true"
+											>
+												<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+												<circle cx="12" cy="12" r="3" />
+											</svg>
+										{/if}
+									</button>
+								</div>
+							</div>
+
+							<div class="setting-row">
+								<div class="setting-info">
+									<label class="setting-name" for="setting-sgdb-key"
+										>{$i18n.t('setup.sgdbApiKey')}</label
+									>
+									<p class="setting-desc">{$i18n.t('settings.apiKeyOptional')}</p>
+								</div>
+								<div class="secret-wrap">
+									<input
+										id="setting-sgdb-key"
+										class="text-input mono"
+										type={sgdbKeyVisible ? 'text' : 'password'}
+										placeholder="XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+										bind:value={draft.steamGridDbApiKey}
+									/>
+									<button
+										type="button"
+										class="icon-btn"
+										onclick={() => (sgdbKeyVisible = !sgdbKeyVisible)}
+										title={sgdbKeyVisible
+											? $i18n.t('settings.apiKeyHide')
+											: $i18n.t('settings.apiKeyShow')}
+										aria-label={sgdbKeyVisible
+											? $i18n.t('settings.apiKeyHide')
+											: $i18n.t('settings.apiKeyShow')}
+									>
+										{#if sgdbKeyVisible}
+											<svg
+												width="14"
+												height="14"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="2"
+												aria-hidden="true"
+											>
+												<path
+													d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"
+												/>
+												<path
+													d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"
+												/>
+												<line x1="1" y1="1" x2="23" y2="23" />
+											</svg>
+										{:else}
+											<svg
+												width="14"
+												height="14"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="2"
+												aria-hidden="true"
+											>
+												<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+												<circle cx="12" cy="12" r="3" />
+											</svg>
+										{/if}
+									</button>
+								</div>
+							</div>
+						</div>
+					</BentoCard>
+
+					<BentoCard title="RetroAchievements" padding="md">
+						<div class="card-rows">
+							<div class="setting-row">
+								<div class="setting-info">
+									<label class="setting-name" for="setting-ra-user"
+										>{$i18n.t('settings.username')}</label
+									>
+									<p class="setting-desc">{$i18n.t('settings.raUsernameHint')}</p>
+								</div>
+								<input
+									id="setting-ra-user"
+									class="text-input"
+									type="text"
+									placeholder={$i18n.t('settings.usernamePlaceholder')}
+									bind:value={draft.raUsername}
+								/>
+							</div>
+
+							<div class="setting-row">
+								<div class="setting-info">
+									<label class="setting-name" for="setting-ra-key"
+										>{$i18n.t('settings.raApiKey')}</label
+									>
+									<p class="setting-desc">{$i18n.t('settings.raApiKeyDesc')}</p>
+								</div>
+								<div class="secret-wrap">
+									<input
+										id="setting-ra-key"
+										class="text-input mono"
+										type={raKeyVisible ? 'text' : 'password'}
+										placeholder="XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+										bind:value={draft.raApiKey}
+									/>
+									<button
+										type="button"
+										class="icon-btn"
+										onclick={() => (raKeyVisible = !raKeyVisible)}
+										title={raKeyVisible
+											? $i18n.t('settings.apiKeyHide')
+											: $i18n.t('settings.apiKeyShow')}
+										aria-label={raKeyVisible
+											? $i18n.t('settings.apiKeyHide')
+											: $i18n.t('settings.apiKeyShow')}
+									>
+										{#if raKeyVisible}
+											<svg
+												width="14"
+												height="14"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="2"
+												aria-hidden="true"
+											>
+												<path
+													d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"
+												/>
+												<path
+													d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"
+												/>
+												<line x1="1" y1="1" x2="23" y2="23" />
+											</svg>
+										{:else}
+											<svg
+												width="14"
+												height="14"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="2"
+												aria-hidden="true"
+											>
+												<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+												<circle cx="12" cy="12" r="3" />
+											</svg>
+										{/if}
+									</button>
+								</div>
+							</div>
+						</div>
+					</BentoCard>
+				{:else if activeTab === 'paths'}
+					<BentoCard
+						title={$i18n.t('settings.searchPaths')}
+						subtitle={$i18n.t('settings.searchPathsDesc')}
+						padding="md"
+					>
+						<div class="paths-list">
+							{#each draft.searchPaths as path (path)}
+								<div class="path-row">
+									<svg
+										width="14"
+										height="14"
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="2"
+										class="path-icon"
+										aria-hidden="true"
+									>
+										<path
+											d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"
+										/>
+									</svg>
+									<span class="path-text">{path}</span>
+									<button
+										type="button"
+										class="path-remove-btn"
+										onclick={() => removePath(path)}
+										title={$i18n.t('button.remove')}
+										aria-label={$i18n.t('button.remove')}
 									>
 										<svg
-											width="13"
-											height="13"
+											width="12"
+											height="12"
 											viewBox="0 0 24 24"
 											fill="none"
 											stroke="currentColor"
 											stroke-width="2.4"
 											aria-hidden="true"
 										>
-											<line x1="12" y1="5" x2="12" y2="19" />
-											<line x1="5" y1="12" x2="19" y2="12" />
+											<line x1="18" y1="6" x2="6" y2="18" />
+											<line x1="6" y1="6" x2="18" y2="18" />
 										</svg>
 									</button>
+								</div>
+							{/each}
+
+							{#if draft.searchPaths.length === 0}
+								<p class="paths-empty">{$i18n.t('settings.searchPathsEmpty')}</p>
+							{/if}
+						</div>
+
+						<div class="paths-footer">
+							<button type="button" class="surface-btn" onclick={addPath}>
+								<svg
+									width="14"
+									height="14"
+									viewBox="0 0 24 24"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="2.3"
+									aria-hidden="true"
+								>
+									<line x1="12" y1="5" x2="12" y2="19" />
+									<line x1="5" y1="12" x2="19" y2="12" />
+								</svg>
+								<span>{$i18n.t('settings.addFolder')}</span>
+							</button>
+						</div>
+					</BentoCard>
+				{:else if activeTab === 'notifications'}
+					<BentoCard
+						title={$i18n.t('settings.position')}
+						subtitle={$i18n.t('settings.positionDesc')}
+						padding="md"
+					>
+						<div class="notif-grid-layout">
+							<div class="position-grid">
+								<div class="grid-guide vertical" aria-hidden="true"></div>
+								<div class="grid-guide horizontal" aria-hidden="true"></div>
+								{#each positionOptions as pos (pos.value)}
 									<button
 										type="button"
-										class="icon-btn"
-										class:active={previewingSlot === slot.key &&
-											previewingSound === draft[slot.key] &&
-											draft[slot.key] !== 'none'}
-										onclick={() => previewSound(draft[slot.key], slot.key)}
-										title={previewingSlot === slot.key && previewingSound === draft[slot.key]
-											? $i18n.t('settings.soundStop')
-											: $i18n.t('settings.soundPlay')}
-										aria-label={previewingSlot === slot.key && previewingSound === draft[slot.key]
-											? $i18n.t('settings.soundStop')
-											: $i18n.t('settings.soundPlay')}
-										disabled={draft[slot.key] === 'none'}
+										class="pos-btn"
+										style={pos.style}
+										class:active={draft.windowPosition === pos.value}
+										onclick={() => setWindowPosition(pos.value)}
 									>
-										{#if previewingSlot === slot.key && previewingSound === draft[slot.key] && draft[slot.key] !== 'none'}
+										{$i18n.t(pos.labelKey)}
+									</button>
+								{/each}
+							</div>
+
+							<div class="sound-stack">
+								{#each soundSlots as slot (slot.key)}
+									<div class="sound-group">
+										<span class="micro-label">{$i18n.t(slot.labelKey)}</span>
+										<div class="sound-row">
+											<select class="select-input" bind:value={draft[slot.key]}>
+												{#each soundOptions as opt (opt.value)}
+													<option value={opt.value}
+														>{opt.labelKey ? $i18n.t(opt.labelKey) : opt.label}</option
+													>
+												{/each}
+												{#each customSounds as cs (cs.path)}
+													<option value={'custom:' + cs.path}>{cs.filename}</option>
+												{/each}
+											</select>
+											<button
+												type="button"
+												class="icon-btn"
+												onclick={() => handleImportSound(slot.key)}
+												title={$i18n.t('settings.importSound')}
+												aria-label={$i18n.t('settings.importSound')}
+											>
+												<svg
+													width="13"
+													height="13"
+													viewBox="0 0 24 24"
+													fill="none"
+													stroke="currentColor"
+													stroke-width="2.4"
+													aria-hidden="true"
+												>
+													<line x1="12" y1="5" x2="12" y2="19" />
+													<line x1="5" y1="12" x2="19" y2="12" />
+												</svg>
+											</button>
+											<button
+												type="button"
+												class="icon-btn"
+												class:active={previewingSlot === slot.key &&
+													previewingSound === draft[slot.key] &&
+													draft[slot.key] !== 'none'}
+												onclick={() => previewSound(draft[slot.key], slot.key)}
+												title={previewingSlot === slot.key && previewingSound === draft[slot.key]
+													? $i18n.t('settings.soundStop')
+													: $i18n.t('settings.soundPlay')}
+												aria-label={previewingSlot === slot.key &&
+												previewingSound === draft[slot.key]
+													? $i18n.t('settings.soundStop')
+													: $i18n.t('settings.soundPlay')}
+												disabled={draft[slot.key] === 'none'}
+											>
+												{#if previewingSlot === slot.key && previewingSound === draft[slot.key] && draft[slot.key] !== 'none'}
+													<svg
+														width="11"
+														height="11"
+														viewBox="0 0 24 24"
+														fill="currentColor"
+														aria-hidden="true"
+													>
+														<rect x="4" y="4" width="16" height="16" rx="2" />
+													</svg>
+												{:else}
+													<svg
+														width="11"
+														height="11"
+														viewBox="0 0 24 24"
+														fill="currentColor"
+														aria-hidden="true"
+													>
+														<polygon points="5,3 19,12 5,21" />
+													</svg>
+												{/if}
+											</button>
+										</div>
+									</div>
+								{/each}
+
+								<div class="sound-group">
+									<span class="micro-label">{$i18n.t('settings.volume')}</span>
+									<div class="volume-row">
+										<svg
+											width="14"
+											height="14"
+											viewBox="0 0 24 24"
+											fill="none"
+											stroke="currentColor"
+											stroke-width="2"
+											class="volume-icon"
+											aria-hidden="true"
+										>
+											<path d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07" />
+										</svg>
+										<input
+											type="range"
+											min="0"
+											max="1"
+											step="0.05"
+											bind:value={draft.notificationVolume}
+											class="volume-slider"
+											style="--volume-pct: {draft.notificationVolume * 100}%"
+											aria-label={$i18n.t('settings.volume')}
+										/>
+										<span class="volume-value tabular-nums">
+											{Math.round(draft.notificationVolume * 100)}%
+										</span>
+									</div>
+								</div>
+
+								<div class="sound-group">
+									<span class="micro-label">{$i18n.t('settings.test')}</span>
+									<div class="btn-group">
+										<button type="button" class="surface-btn" onclick={testNotification}>
 											<svg
-												width="11"
-												height="11"
+												width="13"
+												height="13"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="2"
+												aria-hidden="true"
+											>
+												<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+												<path d="M13.73 21a2 2 0 0 1-3.46 0" />
+											</svg>
+											<span>{$i18n.t('settings.testNotif')}</span>
+										</button>
+										<button type="button" class="surface-btn" onclick={testProgressNotification}>
+											<svg
+												width="13"
+												height="13"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="2"
+												aria-hidden="true"
+											>
+												<path
+													d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"
+												/>
+											</svg>
+											<span>{$i18n.t('settings.testProgressNotif')}</span>
+										</button>
+									</div>
+								</div>
+							</div>
+						</div>
+					</BentoCard>
+
+					<BentoCard
+						title={$i18n.t('settings.notifStyle')}
+						subtitle={$i18n.t('settings.notifStyleDesc')}
+						padding="md"
+					>
+						<div class="notif-style-body">
+							<FilterPills
+								items={notifStyleItems}
+								activeId={draft.notif_style}
+								onchange={handleNotifStyleChange}
+								size="sm"
+								ariaLabel={$i18n.t('settings.notifStyle')}
+							/>
+
+							<div class="notif-preview-box">
+								<div class="notif-preview-toolbar">
+									<span class="micro-label">{$i18n.t('settings.notifPreview')}</span>
+									<FilterPills
+										items={previewKindItems}
+										activeId={previewKind}
+										onchange={handlePreviewKindChange}
+										size="sm"
+										ariaLabel={$i18n.t('settings.notifPreview')}
+									/>
+								</div>
+								<div class="notif-preview-stage">
+									<AchievementNotif
+										achievement={previewAchievement}
+										visible={true}
+										notifStyle={draft.notif_style}
+										preview={true}
+									/>
+								</div>
+							</div>
+						</div>
+					</BentoCard>
+				{:else if activeTab === 'behavior'}
+					<BentoCard title={$i18n.t('settings.behavior')} padding="md">
+						<div class="card-rows">
+							<div class="setting-row">
+								<div class="setting-info">
+									<span class="setting-name">{$i18n.t('settings.launchOnStartup')}</span>
+								</div>
+								<label class="toggle-switch">
+									<input type="checkbox" bind:checked={draft.launchOnStartup} />
+									<span class="slider"></span>
+								</label>
+							</div>
+
+							<div class="setting-row">
+								<div class="setting-info">
+									<span class="setting-name">{$i18n.t('settings.startMinimized')}</span>
+								</div>
+								<label class="toggle-switch">
+									<input type="checkbox" bind:checked={draft.startMinimized} />
+									<span class="slider"></span>
+								</label>
+							</div>
+
+							<div class="setting-row">
+								<div class="setting-info">
+									<span class="setting-name">{$i18n.t('settings.minimizeToTray')}</span>
+								</div>
+								<label class="toggle-switch">
+									<input type="checkbox" bind:checked={draft.minimizeToTray} />
+									<span class="slider"></span>
+								</label>
+							</div>
+
+							<div class="setting-row">
+								<div class="setting-info">
+									<span class="setting-name">{$i18n.t('settings.discordRpc')}</span>
+									<p class="setting-desc">{$i18n.t('settings.discordRpcDesc')}</p>
+								</div>
+								<label class="toggle-switch">
+									<input type="checkbox" bind:checked={draft.discordRpc} />
+									<span class="slider"></span>
+								</label>
+							</div>
+
+							<div class="setting-row">
+								<div class="setting-info">
+									<span class="setting-name">{$i18n.t('settings.replayBuffer')}</span>
+									<p class="setting-desc">{$i18n.t('settings.replayBufferDesc')}</p>
+								</div>
+								<label class="toggle-switch">
+									<input type="checkbox" bind:checked={draft.replayBuffer} />
+									<span class="slider"></span>
+								</label>
+							</div>
+						</div>
+					</BentoCard>
+
+					<BentoCard padding="md">
+						<div class="card-rows">
+							<div class="setting-row">
+								<div class="setting-info">
+									<span class="setting-name">{$i18n.t('settings.hudShortcut')}</span>
+									<p class="setting-desc">{$i18n.t('settings.hudShortcutDesc')}</p>
+								</div>
+								<div class="shortcut-record-wrap" class:is-recording={isRecordingHudShortcut}>
+									<div class="shortcut-display" class:recording={isRecordingHudShortcut}>
+										{#if isRecordingHudShortcut}
+											<span class="recording-dot" aria-hidden="true"></span>
+											<span class="recording-label">{$i18n.t('setup.recordShortcut')}</span>
+										{/if}
+										{#if draft.hudShortcut}
+											<span class="keycap-group">
+												{#each draft.hudShortcut.split('+').filter(Boolean) as key, idx (idx)}
+													{#if idx > 0}<span class="key-sep">+</span>{/if}
+													<kbd class="keycap">{key}</kbd>
+												{/each}
+											</span>
+										{/if}
+									</div>
+									<button
+										type="button"
+										class="record-btn"
+										class:is-recording={isRecordingHudShortcut}
+										onclick={() => {
+											isRecordingShortcut = false;
+											isRecordingHudShortcut = !isRecordingHudShortcut;
+										}}
+										title={$i18n.t(
+											isRecordingHudShortcut ? 'settings.shortcutSave' : 'settings.shortcutEdit'
+										)}
+										aria-label={$i18n.t(
+											isRecordingHudShortcut ? 'settings.shortcutSave' : 'settings.shortcutEdit'
+										)}
+									>
+										{#if isRecordingHudShortcut}
+											<svg
+												width="12"
+												height="12"
 												viewBox="0 0 24 24"
 												fill="currentColor"
 												aria-hidden="true"
 											>
-												<rect x="4" y="4" width="16" height="16" rx="2" />
+												<rect x="6" y="6" width="12" height="12" rx="2" />
 											</svg>
 										{:else}
 											<svg
-												width="11"
-												height="11"
+												width="13"
+												height="13"
 												viewBox="0 0 24 24"
-												fill="currentColor"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="2"
 												aria-hidden="true"
 											>
-												<polygon points="5,3 19,12 5,21" />
+												<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+												<path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
 											</svg>
 										{/if}
 									</button>
 								</div>
 							</div>
-						{/each}
 
-						<div class="sound-group">
-							<span class="micro-label">{$i18n.t('settings.volume')}</span>
-							<div class="volume-row">
+							<div class="setting-row">
+								<div class="setting-info">
+									<span class="setting-name">{$i18n.t('settings.screenshotShortcut')}</span>
+									<p class="setting-desc">{$i18n.t('settings.screenshotShortcutDesc')}</p>
+								</div>
+								<div class="shortcut-record-wrap" class:is-recording={isRecordingShortcut}>
+									<div class="shortcut-display" class:recording={isRecordingShortcut}>
+										{#if isRecordingShortcut}
+											<span class="recording-dot" aria-hidden="true"></span>
+											<span class="recording-label">{$i18n.t('setup.recordShortcut')}</span>
+										{/if}
+										{#if draft.screenshotShortcut}
+											<span class="keycap-group">
+												{#each draft.screenshotShortcut
+													.split('+')
+													.filter(Boolean) as key, idx (idx)}
+													{#if idx > 0}<span class="key-sep">+</span>{/if}
+													<kbd class="keycap">{key}</kbd>
+												{/each}
+											</span>
+										{/if}
+									</div>
+									<button
+										type="button"
+										class="record-btn"
+										class:is-recording={isRecordingShortcut}
+										onclick={() => {
+											isRecordingHudShortcut = false;
+											isRecordingShortcut = !isRecordingShortcut;
+										}}
+										title={$i18n.t(
+											isRecordingShortcut ? 'settings.shortcutSave' : 'settings.shortcutEdit'
+										)}
+										aria-label={$i18n.t(
+											isRecordingShortcut ? 'settings.shortcutSave' : 'settings.shortcutEdit'
+										)}
+									>
+										{#if isRecordingShortcut}
+											<svg
+												width="12"
+												height="12"
+												viewBox="0 0 24 24"
+												fill="currentColor"
+												aria-hidden="true"
+											>
+												<rect x="6" y="6" width="12" height="12" rx="2" />
+											</svg>
+										{:else}
+											<svg
+												width="13"
+												height="13"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="2"
+												aria-hidden="true"
+											>
+												<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+												<path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+											</svg>
+										{/if}
+									</button>
+								</div>
+							</div>
+
+							<div class="setting-row">
+								<div class="setting-info">
+									<span class="setting-name">{$i18n.t('settings.testCaptureTitle')}</span>
+									<p class="setting-desc">{$i18n.t('settings.screenshotTestDesc')}</p>
+								</div>
+								<button type="button" class="surface-btn" onclick={handleTestManualScreenshot}>
+									<svg
+										width="14"
+										height="14"
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="2"
+										aria-hidden="true"
+									>
+										<path
+											d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"
+										/>
+										<circle cx="12" cy="13" r="4" />
+									</svg>
+									<span>{$i18n.t('settings.takeScreenshot')}</span>
+								</button>
+							</div>
+						</div>
+					</BentoCard>
+
+					<BentoCard title={$i18n.t('update.section')} padding="md">
+						<div class="setting-row">
+							<div class="setting-info">
+								<span class="setting-name">{$i18n.t('update.currentVersion')}</span>
+								<p class="setting-desc tabular-nums">
+									{#if $updateState.status === 'checking'}
+										{$i18n.t('update.checking')}
+									{:else if $updateState.status === 'up-to-date'}
+										{$i18n.t('update.upToDate')}
+									{:else if $updateState.status === 'available'}
+										{$i18n.t('update.available', { version: $updateState.version ?? '' })}
+									{:else if $updateState.status === 'error'}
+										{$i18n.t('update.error')}
+									{:else if appVersion}
+										v{appVersion}
+									{:else}
+										—
+									{/if}
+								</p>
+							</div>
+							<button
+								type="button"
+								class="surface-btn"
+								disabled={$updateState.status === 'checking' ||
+									$updateState.status === 'downloading'}
+								onclick={() => checkForUpdates(false)}
+							>
 								<svg
 									width="14"
 									height="14"
@@ -1127,556 +1507,228 @@
 									fill="none"
 									stroke="currentColor"
 									stroke-width="2"
-									class="volume-icon"
 									aria-hidden="true"
 								>
-									<path d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07" />
+									<path d="M21 12a9 9 0 1 1-3-6.7" />
+									<polyline points="21 3 21 9 15 9" />
 								</svg>
-								<input
-									type="range"
-									min="0"
-									max="1"
-									step="0.05"
-									bind:value={draft.notificationVolume}
-									class="volume-slider"
-									style="--volume-pct: {draft.notificationVolume * 100}%"
-									aria-label={$i18n.t('settings.volume')}
-								/>
-								<span class="volume-value tabular-nums">
-									{Math.round(draft.notificationVolume * 100)}%
-								</span>
-							</div>
-						</div>
-
-						<div class="sound-group">
-							<span class="micro-label">{$i18n.t('settings.test')}</span>
-							<div class="btn-group">
-								<button type="button" class="surface-btn" onclick={testNotification}>
-									<svg
-										width="13"
-										height="13"
-										viewBox="0 0 24 24"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="2"
-										aria-hidden="true"
-									>
-										<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-										<path d="M13.73 21a2 2 0 0 1-3.46 0" />
-									</svg>
-									<span>{$i18n.t('settings.testNotif')}</span>
-								</button>
-								<button type="button" class="surface-btn" onclick={testProgressNotification}>
-									<svg
-										width="13"
-										height="13"
-										viewBox="0 0 24 24"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="2"
-										aria-hidden="true"
-									>
-										<path
-											d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"
-										/>
-									</svg>
-									<span>{$i18n.t('settings.testProgressNotif')}</span>
-								</button>
-							</div>
-						</div>
-					</div>
-				</div>
-			</BentoCard>
-
-			<BentoCard
-				title={$i18n.t('settings.notifStyle')}
-				subtitle={$i18n.t('settings.notifStyleDesc')}
-				padding="md"
-			>
-				<div class="notif-style-body">
-					<FilterPills
-						items={notifStyleItems}
-						activeId={draft.notif_style}
-						onchange={handleNotifStyleChange}
-						size="sm"
-						ariaLabel={$i18n.t('settings.notifStyle')}
-					/>
-
-					<div class="notif-preview-box">
-						<div class="notif-preview-toolbar">
-							<span class="micro-label">{$i18n.t('settings.notifPreview')}</span>
-							<FilterPills
-								items={previewKindItems}
-								activeId={previewKind}
-								onchange={handlePreviewKindChange}
-								size="sm"
-								ariaLabel={$i18n.t('settings.notifPreview')}
-							/>
-						</div>
-						<div class="notif-preview-stage">
-							<AchievementNotif
-								achievement={previewAchievement}
-								visible={true}
-								notifStyle={draft.notif_style}
-								preview={true}
-							/>
-						</div>
-					</div>
-				</div>
-			</BentoCard>
-		{:else if activeTab === 'behavior'}
-			<BentoCard title={$i18n.t('settings.behavior')} padding="md">
-				<div class="card-rows">
-					<div class="setting-row">
-						<div class="setting-info">
-							<span class="setting-name">{$i18n.t('settings.launchOnStartup')}</span>
-						</div>
-						<label class="toggle-switch">
-							<input type="checkbox" bind:checked={draft.launchOnStartup} />
-							<span class="slider"></span>
-						</label>
-					</div>
-
-					<div class="setting-row">
-						<div class="setting-info">
-							<span class="setting-name">{$i18n.t('settings.startMinimized')}</span>
-						</div>
-						<label class="toggle-switch">
-							<input type="checkbox" bind:checked={draft.startMinimized} />
-							<span class="slider"></span>
-						</label>
-					</div>
-
-					<div class="setting-row">
-						<div class="setting-info">
-							<span class="setting-name">{$i18n.t('settings.minimizeToTray')}</span>
-						</div>
-						<label class="toggle-switch">
-							<input type="checkbox" bind:checked={draft.minimizeToTray} />
-							<span class="slider"></span>
-						</label>
-					</div>
-
-					<div class="setting-row">
-						<div class="setting-info">
-							<span class="setting-name">{$i18n.t('settings.discordRpc')}</span>
-							<p class="setting-desc">{$i18n.t('settings.discordRpcDesc')}</p>
-						</div>
-						<label class="toggle-switch">
-							<input type="checkbox" bind:checked={draft.discordRpc} />
-							<span class="slider"></span>
-						</label>
-					</div>
-
-					<div class="setting-row">
-						<div class="setting-info">
-							<span class="setting-name">{$i18n.t('settings.replayBuffer')}</span>
-							<p class="setting-desc">{$i18n.t('settings.replayBufferDesc')}</p>
-						</div>
-						<label class="toggle-switch">
-							<input type="checkbox" bind:checked={draft.replayBuffer} />
-							<span class="slider"></span>
-						</label>
-					</div>
-				</div>
-			</BentoCard>
-
-			<BentoCard padding="md">
-				<div class="card-rows">
-					<div class="setting-row">
-						<div class="setting-info">
-							<span class="setting-name">{$i18n.t('settings.hudShortcut')}</span>
-							<p class="setting-desc">{$i18n.t('settings.hudShortcutDesc')}</p>
-						</div>
-						<div class="shortcut-record-wrap" class:is-recording={isRecordingHudShortcut}>
-							<div class="shortcut-display" class:recording={isRecordingHudShortcut}>
-								{#if isRecordingHudShortcut}
-									<span class="recording-dot" aria-hidden="true"></span>
-									<span class="recording-label">{$i18n.t('setup.recordShortcut')}</span>
-								{/if}
-								{#if draft.hudShortcut}
-									<span class="keycap-group">
-										{#each draft.hudShortcut.split('+').filter(Boolean) as key, idx (idx)}
-											{#if idx > 0}<span class="key-sep">+</span>{/if}
-											<kbd class="keycap">{key}</kbd>
-										{/each}
-									</span>
-								{/if}
-							</div>
-							<button
-								type="button"
-								class="record-btn"
-								class:is-recording={isRecordingHudShortcut}
-								onclick={() => {
-									isRecordingShortcut = false;
-									isRecordingHudShortcut = !isRecordingHudShortcut;
-								}}
-								title={$i18n.t(
-									isRecordingHudShortcut ? 'settings.shortcutSave' : 'settings.shortcutEdit'
-								)}
-								aria-label={$i18n.t(
-									isRecordingHudShortcut ? 'settings.shortcutSave' : 'settings.shortcutEdit'
-								)}
-							>
-								{#if isRecordingHudShortcut}
-									<svg
-										width="12"
-										height="12"
-										viewBox="0 0 24 24"
-										fill="currentColor"
-										aria-hidden="true"
-									>
-										<rect x="6" y="6" width="12" height="12" rx="2" />
-									</svg>
-								{:else}
-									<svg
-										width="13"
-										height="13"
-										viewBox="0 0 24 24"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="2"
-										aria-hidden="true"
-									>
-										<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-										<path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-									</svg>
-								{/if}
+								<span>{$i18n.t('update.checkForUpdates')}</span>
 							</button>
 						</div>
-					</div>
-
-					<div class="setting-row">
-						<div class="setting-info">
-							<span class="setting-name">{$i18n.t('settings.screenshotShortcut')}</span>
-							<p class="setting-desc">{$i18n.t('settings.screenshotShortcutDesc')}</p>
-						</div>
-						<div class="shortcut-record-wrap" class:is-recording={isRecordingShortcut}>
-							<div class="shortcut-display" class:recording={isRecordingShortcut}>
-								{#if isRecordingShortcut}
-									<span class="recording-dot" aria-hidden="true"></span>
-									<span class="recording-label">{$i18n.t('setup.recordShortcut')}</span>
-								{/if}
-								{#if draft.screenshotShortcut}
-									<span class="keycap-group">
-										{#each draft.screenshotShortcut.split('+').filter(Boolean) as key, idx (idx)}
-											{#if idx > 0}<span class="key-sep">+</span>{/if}
-											<kbd class="keycap">{key}</kbd>
-										{/each}
-									</span>
-								{/if}
+					</BentoCard>
+				{:else if activeTab === 'appearance'}
+					<BentoCard title={$i18n.t('settings.appearance')} padding="md">
+						<div class="card-rows">
+							<div class="setting-row">
+								<div class="setting-info">
+									<label class="setting-name" for="setting-language">
+										{$i18n.t('settings.languageInterface')}
+									</label>
+									<p class="setting-desc">{$i18n.t('settings.languageDesc')}</p>
+								</div>
+								<select
+									id="setting-language"
+									class="select-input lang-select"
+									bind:value={draft.language}
+								>
+									{#each languageOptions as option (option.value)}
+										<option value={option.value}>{option.label}</option>
+									{/each}
+								</select>
 							</div>
-							<button
-								type="button"
-								class="record-btn"
-								class:is-recording={isRecordingShortcut}
-								onclick={() => {
-									isRecordingHudShortcut = false;
-									isRecordingShortcut = !isRecordingShortcut;
-								}}
-								title={$i18n.t(
-									isRecordingShortcut ? 'settings.shortcutSave' : 'settings.shortcutEdit'
-								)}
-								aria-label={$i18n.t(
-									isRecordingShortcut ? 'settings.shortcutSave' : 'settings.shortcutEdit'
-								)}
-							>
-								{#if isRecordingShortcut}
-									<svg
-										width="12"
-										height="12"
-										viewBox="0 0 24 24"
-										fill="currentColor"
-										aria-hidden="true"
-									>
-										<rect x="6" y="6" width="12" height="12" rx="2" />
-									</svg>
-								{:else}
-									<svg
-										width="13"
-										height="13"
-										viewBox="0 0 24 24"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="2"
-										aria-hidden="true"
-									>
-										<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-										<path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-									</svg>
-								{/if}
-							</button>
-						</div>
-					</div>
 
-					<div class="setting-row">
-						<div class="setting-info">
-							<span class="setting-name">{$i18n.t('settings.testCaptureTitle')}</span>
-							<p class="setting-desc">{$i18n.t('settings.screenshotTestDesc')}</p>
-						</div>
-						<button type="button" class="surface-btn" onclick={handleTestManualScreenshot}>
-							<svg
-								width="14"
-								height="14"
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="2"
-								aria-hidden="true"
-							>
-								<path
-									d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"
+							<div class="setting-row">
+								<div class="setting-info">
+									<span class="setting-name">{$i18n.t('setup.theme')}</span>
+								</div>
+								<FilterPills
+									items={themeOptions}
+									activeId={draft.theme}
+									onchange={handleThemeChange}
+									size="sm"
+									ariaLabel={$i18n.t('setup.theme')}
 								/>
-								<circle cx="12" cy="13" r="4" />
-							</svg>
-							<span>{$i18n.t('settings.takeScreenshot')}</span>
-						</button>
-					</div>
-				</div>
-			</BentoCard>
+							</div>
 
-			<BentoCard title={$i18n.t('update.section')} padding="md">
-				<div class="setting-row">
-					<div class="setting-info">
-						<span class="setting-name">{$i18n.t('update.currentVersion')}</span>
-						<p class="setting-desc tabular-nums">
-							{#if $updateState.status === 'checking'}
-								{$i18n.t('update.checking')}
-							{:else if $updateState.status === 'up-to-date'}
-								{$i18n.t('update.upToDate')}
-							{:else if $updateState.status === 'available'}
-								{$i18n.t('update.available', { version: $updateState.version ?? '' })}
-							{:else if $updateState.status === 'error'}
-								{$i18n.t('update.error')}
-							{:else if appVersion}
-								v{appVersion}
-							{:else}
-								—
-							{/if}
-						</p>
-					</div>
-					<button
-						type="button"
-						class="surface-btn"
-						disabled={$updateState.status === 'checking' || $updateState.status === 'downloading'}
-						onclick={() => checkForUpdates(false)}
+							<div class="setting-row">
+								<div class="setting-info">
+									<span class="setting-name">{$i18n.t('setup.dynamicTheme')}</span>
+									<p class="setting-desc">{$i18n.t('setup.dynamicThemeDesc')}</p>
+								</div>
+								<label class="toggle-switch">
+									<input type="checkbox" bind:checked={draft.dynamicTheme} />
+									<span class="slider"></span>
+								</label>
+							</div>
+						</div>
+					</BentoCard>
+
+					<BentoCard
+						title={$i18n.t('setup.accent')}
+						subtitle={$i18n.t('settings.accentDesc')}
+						padding="md"
 					>
-						<svg
-							width="14"
-							height="14"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-							aria-hidden="true"
-						>
-							<path d="M21 12a9 9 0 1 1-3-6.7" />
-							<polyline points="21 3 21 9 15 9" />
-						</svg>
-						<span>{$i18n.t('update.checkForUpdates')}</span>
-					</button>
-				</div>
-			</BentoCard>
-		{:else if activeTab === 'appearance'}
-			<BentoCard title={$i18n.t('settings.appearance')} padding="md">
-				<div class="card-rows">
-					<div class="setting-row">
-						<div class="setting-info">
-							<label class="setting-name" for="setting-language">
-								{$i18n.t('settings.languageInterface')}
-							</label>
-							<p class="setting-desc">{$i18n.t('settings.languageDesc')}</p>
+						<div class="accent-layout">
+							<div class="accent-swatches">
+								{#each accentPresets as preset (preset.value)}
+									{@const isMonochrome = preset.value === '#ffffff'}
+									<button
+										type="button"
+										class="accent-swatch"
+										class:is-monochrome={isMonochrome}
+										class:active={isMonochrome
+											? !draft.accentColor.trim() ||
+												draft.accentColor.toLowerCase() === '#ffffff' ||
+												draft.accentColor.toLowerCase() === '#18181b'
+											: draft.accentColor.toLowerCase() === preset.value.toLowerCase()}
+										style="background: {isMonochrome
+											? 'linear-gradient(135deg, #ffffff 50%, #18181b 50%)'
+											: preset.value}"
+										onclick={() => (draft.accentColor = preset.value)}
+										title={$i18n.t(preset.labelKey)}
+										aria-label={$i18n.t(preset.labelKey)}
+									></button>
+								{/each}
+							</div>
+
+							<div class="custom-color-wrap">
+								<input
+									type="color"
+									class="color-picker"
+									bind:value={draft.accentColor}
+									title={$i18n.t('settings.customColor')}
+									aria-label={$i18n.t('settings.customColor')}
+								/>
+								<span class="color-hex tabular-nums">{draft.accentColor}</span>
+							</div>
 						</div>
-						<select
-							id="setting-language"
-							class="select-input lang-select"
-							bind:value={draft.language}
-						>
-							{#each languageOptions as option (option.value)}
-								<option value={option.value}>{option.label}</option>
-							{/each}
-						</select>
-					</div>
 
-					<div class="setting-row">
-						<div class="setting-info">
-							<span class="setting-name">{$i18n.t('setup.theme')}</span>
+						<div
+							class="accent-preview"
+							style="--preview-accent: {previewAccent.accent}; --preview-accent-text: {previewAccent.text}"
+						>
+							<div class="preview-pill"></div>
+							<span class="preview-badge tabular-nums">
+								{rarityLabelByIndex($i18n.language, 1)} · 2.4%
+							</span>
+							<div class="preview-bar-track">
+								<div class="preview-bar-fill"></div>
+							</div>
+							<span class="preview-label">{$i18n.t('settings.preview')}</span>
 						</div>
-						<FilterPills
-							items={themeOptions}
-							activeId={draft.theme}
-							onchange={handleThemeChange}
-							size="sm"
-							ariaLabel={$i18n.t('setup.theme')}
-						/>
-					</div>
+					</BentoCard>
+				{:else if activeTab === 'backup'}
+					<BentoCard
+						title={$i18n.t('settings.profileManagement')}
+						subtitle={$i18n.t('settings.profilesDesc')}
+						padding="md"
+					>
+						<div class="btn-group">
+							<button type="button" class="surface-btn" onclick={handleExport}>
+								<svg
+									width="14"
+									height="14"
+									viewBox="0 0 24 24"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="2"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+									aria-hidden="true"
+								>
+									<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+									<polyline points="7 10 12 15 17 10" />
+									<line x1="12" y1="15" x2="12" y2="3" />
+								</svg>
+								<span>{$i18n.t('game.exportJson')}</span>
+							</button>
 
-					<div class="setting-row">
-						<div class="setting-info">
-							<span class="setting-name">{$i18n.t('setup.dynamicTheme')}</span>
-							<p class="setting-desc">{$i18n.t('setup.dynamicThemeDesc')}</p>
+							<button type="button" class="surface-btn" onclick={handleExportPdf}>
+								<svg
+									width="14"
+									height="14"
+									viewBox="0 0 24 24"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="2"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+									aria-hidden="true"
+								>
+									<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+									<polyline points="14 2 14 8 20 8" />
+									<line x1="16" y1="13" x2="8" y2="13" />
+									<line x1="16" y1="17" x2="8" y2="17" />
+									<polyline points="10 9 9 9 8 9" />
+								</svg>
+								<span>{$i18n.t('game.exportPdf')}</span>
+							</button>
+
+							<button type="button" class="surface-btn" onclick={handleOpenProfilesFolder}>
+								<svg
+									width="14"
+									height="14"
+									viewBox="0 0 24 24"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="2"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+									aria-hidden="true"
+								>
+									<path
+										d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"
+									/>
+								</svg>
+								<span>{$i18n.t('settings.exportsFolder')}</span>
+							</button>
 						</div>
-						<label class="toggle-switch">
-							<input type="checkbox" bind:checked={draft.dynamicTheme} />
-							<span class="slider"></span>
-						</label>
-					</div>
-				</div>
-			</BentoCard>
+					</BentoCard>
 
-			<BentoCard
-				title={$i18n.t('setup.accent')}
-				subtitle={$i18n.t('settings.accentDesc')}
-				padding="md"
-			>
-				<div class="accent-layout">
-					<div class="accent-swatches">
-						{#each accentPresets as preset (preset.value)}
-							<button
-								type="button"
-								class="accent-swatch"
-								class:active={draft.accentColor.toLowerCase() === preset.value.toLowerCase()}
-								style="background: {preset.value}"
-								onclick={() => (draft.accentColor = preset.value)}
-								title={$i18n.t(preset.labelKey)}
-								aria-label={$i18n.t(preset.labelKey)}
-							></button>
-						{/each}
-					</div>
+					<BentoCard
+						title={$i18n.t('settings.backupSection')}
+						subtitle={$i18n.t('settings.backupDesc')}
+						padding="md"
+					>
+						<div class="btn-group">
+							<button type="button" class="surface-btn" onclick={handleCreateBackup}>
+								<svg
+									width="14"
+									height="14"
+									viewBox="0 0 24 24"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="2"
+									aria-hidden="true"
+								>
+									<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+									<polyline points="7 10 12 15 17 10" />
+									<line x1="12" y1="15" x2="12" y2="3" />
+								</svg>
+								<span>{$i18n.t('settings.backupCreate')}</span>
+							</button>
 
-					<div class="custom-color-wrap">
-						<input
-							type="color"
-							class="color-picker"
-							bind:value={draft.accentColor}
-							title={$i18n.t('settings.customColor')}
-							aria-label={$i18n.t('settings.customColor')}
-						/>
-						<span class="color-hex tabular-nums">{draft.accentColor}</span>
-					</div>
-				</div>
-
-				<div class="accent-preview" style="--preview-accent: {draft.accentColor}">
-					<div class="preview-pill"></div>
-					<span class="preview-badge tabular-nums">
-						{rarityLabelByIndex($i18n.language, 1)} · 2.4%
-					</span>
-					<div class="preview-bar-track">
-						<div class="preview-bar-fill"></div>
-					</div>
-					<span class="preview-label">{$i18n.t('settings.preview')}</span>
-				</div>
-			</BentoCard>
-		{:else if activeTab === 'backup'}
-			<BentoCard
-				title={$i18n.t('settings.profileManagement')}
-				subtitle={$i18n.t('settings.profilesDesc')}
-				padding="md"
-			>
-				<div class="btn-group">
-					<button type="button" class="surface-btn" onclick={handleExport}>
-						<svg
-							width="14"
-							height="14"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-							<polyline points="7 10 12 15 17 10" />
-							<line x1="12" y1="15" x2="12" y2="3" />
-						</svg>
-						<span>{$i18n.t('game.exportJson')}</span>
-					</button>
-
-					<button type="button" class="surface-btn" onclick={handleExportPdf}>
-						<svg
-							width="14"
-							height="14"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-							<polyline points="14 2 14 8 20 8" />
-							<line x1="16" y1="13" x2="8" y2="13" />
-							<line x1="16" y1="17" x2="8" y2="17" />
-							<polyline points="10 9 9 9 8 9" />
-						</svg>
-						<span>{$i18n.t('game.exportPdf')}</span>
-					</button>
-
-					<button type="button" class="surface-btn" onclick={handleOpenProfilesFolder}>
-						<svg
-							width="14"
-							height="14"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							<path
-								d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"
-							/>
-						</svg>
-						<span>{$i18n.t('settings.exportsFolder')}</span>
-					</button>
-				</div>
-			</BentoCard>
-
-			<BentoCard
-				title={$i18n.t('settings.backupSection')}
-				subtitle={$i18n.t('settings.backupDesc')}
-				padding="md"
-			>
-				<div class="btn-group">
-					<button type="button" class="surface-btn" onclick={handleCreateBackup}>
-						<svg
-							width="14"
-							height="14"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-							aria-hidden="true"
-						>
-							<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-							<polyline points="7 10 12 15 17 10" />
-							<line x1="12" y1="15" x2="12" y2="3" />
-						</svg>
-						<span>{$i18n.t('settings.backupCreate')}</span>
-					</button>
-
-					<button type="button" class="surface-btn" onclick={handleRestoreBackup}>
-						<svg
-							width="14"
-							height="14"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-							aria-hidden="true"
-						>
-							<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-							<polyline points="17 8 12 3 7 8" />
-							<line x1="12" y1="3" x2="12" y2="15" />
-						</svg>
-						<span>{$i18n.t('settings.backupRestore')}</span>
-					</button>
-				</div>
-			</BentoCard>
-		{/if}
+							<button type="button" class="surface-btn" onclick={handleRestoreBackup}>
+								<svg
+									width="14"
+									height="14"
+									viewBox="0 0 24 24"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="2"
+									aria-hidden="true"
+								>
+									<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+									<polyline points="17 8 12 3 7 8" />
+									<line x1="12" y1="3" x2="12" y2="15" />
+								</svg>
+								<span>{$i18n.t('settings.backupRestore')}</span>
+							</button>
+						</div>
+					</BentoCard>
+				{/if}
+			</div>
+		{/key}
 	</div>
 
 	<footer class="settings-footer">
@@ -1763,6 +1815,18 @@
 		justify-content: space-between;
 		gap: 12px;
 		flex-shrink: 0;
+		animation: banner-enter 200ms var(--ease-out) backwards;
+	}
+
+	@keyframes banner-enter {
+		from {
+			opacity: 0;
+			transform: translateY(-6px);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
 	}
 
 	.banner-error {
@@ -1802,6 +1866,9 @@
 		cursor: pointer;
 		opacity: 0.75;
 		flex-shrink: 0;
+		transition:
+			opacity var(--dur-fast) var(--ease-out),
+			background var(--dur-fast) var(--ease-out);
 	}
 
 	.banner-close:hover {
@@ -1817,6 +1884,24 @@
 		display: flex;
 		flex-direction: column;
 		gap: 16px;
+	}
+
+	.settings-tab-panel {
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+		animation: tab-enter var(--dur-med) var(--ease-out) backwards;
+	}
+
+	@keyframes tab-enter {
+		from {
+			opacity: 0;
+			transform: translateY(8px);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
 	}
 
 	.card-rows {
@@ -1905,12 +1990,7 @@
 	}
 
 	.text-input:focus {
-		border-color: rgba(255, 255, 255, 0.28);
-	}
-
-	:global([data-theme='light']) .text-input:focus,
-	:global([data-theme='light']) .select-input:focus {
-		border-color: rgba(24, 24, 27, 0.34);
+		border-color: var(--accent-border);
 	}
 
 	.select-input {
@@ -1930,11 +2010,11 @@
 		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 4.5 3 3 3-3'/%3E%3C/svg%3E");
 		background-repeat: no-repeat;
 		background-position: right 10px center;
-		transition: border-color 0.16s var(--ease-out);
+		transition: border-color var(--dur-fast) var(--ease-out);
 	}
 
 	.select-input:focus {
-		border-color: rgba(255, 255, 255, 0.28);
+		border-color: var(--accent-border);
 	}
 
 	.select-input option {
@@ -2042,8 +2122,13 @@
 		border: 1px solid var(--border-subtle);
 		border-radius: var(--radius-pill);
 		transition:
-			background 0.18s var(--ease-out),
-			border-color 0.18s var(--ease-out);
+			background var(--dur-fast) var(--ease-out),
+			border-color var(--dur-fast) var(--ease-out),
+			box-shadow var(--dur-fast) var(--ease-out);
+	}
+
+	.toggle-switch:hover .slider {
+		border-color: var(--border-hover);
 	}
 
 	.slider::before {
@@ -2056,13 +2141,14 @@
 		border-radius: 50%;
 		background: var(--text-muted);
 		transition:
-			transform 0.18s var(--ease-out),
-			background 0.18s var(--ease-out);
+			transform 200ms var(--ease-spring),
+			background var(--dur-fast) var(--ease-out);
 	}
 
 	.toggle-switch input:checked + .slider {
 		background: var(--active-bg);
 		border-color: var(--active-bg);
+		box-shadow: 0 2px 10px var(--accent-glow);
 	}
 
 	.toggle-switch input:checked + .slider::before {
@@ -2071,7 +2157,7 @@
 	}
 
 	.toggle-switch input:focus-visible + .slider {
-		outline: 1.5px solid rgba(255, 255, 255, 0.45);
+		outline: 1.5px solid color-mix(in srgb, var(--accent) 65%, transparent);
 		outline-offset: 2px;
 	}
 
@@ -2511,9 +2597,14 @@
 		border: 2px solid transparent;
 		cursor: pointer;
 		transition:
-			transform 0.15s var(--ease-out),
-			border-color 0.15s var(--ease-out);
+			transform var(--dur-fast) var(--ease-spring),
+			border-color var(--dur-fast) var(--ease-out),
+			box-shadow var(--dur-fast) var(--ease-out);
 		flex-shrink: 0;
+	}
+
+	.accent-swatch.is-monochrome {
+		border-color: var(--border-hover);
 	}
 
 	.accent-swatch:hover {
@@ -2534,6 +2625,11 @@
 		border-radius: var(--radius-pill);
 		background: var(--bg-surface-elevated);
 		border: 1px solid var(--border-subtle);
+		transition: border-color var(--dur-fast) var(--ease-out);
+	}
+
+	.custom-color-wrap:hover {
+		border-color: var(--border-hover);
 	}
 
 	.color-picker {
@@ -2569,8 +2665,9 @@
 		width: 3px;
 		height: 22px;
 		border-radius: 2px;
-		background: var(--preview-accent, #ffffff);
+		background: var(--preview-accent, var(--accent));
 		flex-shrink: 0;
+		transition: background var(--dur-fast) var(--ease-out);
 	}
 
 	.preview-badge {
@@ -2578,11 +2675,16 @@
 		font-weight: 600;
 		padding: 2px 8px;
 		border-radius: var(--radius-pill);
-		background: color-mix(in srgb, var(--preview-accent, #ffffff) 15%, transparent);
-		color: var(--preview-accent, #ffffff);
+		background: color-mix(in srgb, var(--preview-accent, var(--accent)) 16%, transparent);
+		border: 1px solid color-mix(in srgb, var(--preview-accent, var(--accent)) 35%, transparent);
+		color: var(--preview-accent, var(--accent));
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
 		flex-shrink: 0;
+		transition:
+			background var(--dur-fast) var(--ease-out),
+			border-color var(--dur-fast) var(--ease-out),
+			color var(--dur-fast) var(--ease-out);
 	}
 
 	.preview-bar-track {
@@ -2596,14 +2698,22 @@
 	.preview-bar-fill {
 		width: 38%;
 		height: 100%;
-		background: var(--preview-accent, #ffffff);
+		background: var(--preview-accent, var(--accent));
 		border-radius: var(--radius-pill);
+		transition: background var(--dur-fast) var(--ease-out);
 	}
 
 	.preview-label {
-		font-size: 11px;
-		color: var(--text-muted);
+		font-size: 10.5px;
+		font-weight: 600;
+		padding: 3px 10px;
+		border-radius: var(--radius-pill);
+		background: var(--preview-accent, var(--accent));
+		color: var(--preview-accent-text, var(--accent-text));
 		flex-shrink: 0;
+		transition:
+			background var(--dur-fast) var(--ease-out),
+			color var(--dur-fast) var(--ease-out);
 	}
 
 	/* ── Sticky Footer ── */
@@ -2627,11 +2737,16 @@
 		font-size: 13.5px;
 		font-weight: 600;
 		cursor: pointer;
-		transition: opacity 0.16s var(--ease-out);
+		transition:
+			opacity var(--dur-fast) var(--ease-out),
+			transform var(--dur-fast) var(--ease-out),
+			box-shadow var(--dur-fast) var(--ease-out);
 	}
 
 	.save-cta:hover:not(:disabled) {
-		opacity: 0.9;
+		opacity: 0.92;
+		transform: translateY(-1px);
+		box-shadow: 0 4px 14px var(--accent-glow);
 	}
 
 	.save-cta:disabled {
@@ -2665,6 +2780,21 @@
 		.secret-wrap .text-input {
 			flex: 1;
 			width: auto;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.banner,
+		.settings-tab-panel,
+		.shortcut-record-wrap.is-recording,
+		.recording-dot {
+			animation: none;
+		}
+
+		.accent-swatch:hover,
+		.accent-swatch.active,
+		.save-cta:hover:not(:disabled) {
+			transform: none;
 		}
 	}
 </style>

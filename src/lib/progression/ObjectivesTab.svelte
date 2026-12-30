@@ -714,67 +714,69 @@
 		{/snippet}
 
 		{#if sortedGames.length > 0}
-			<div class="games-list">
-				{#each sortedGames as game (game.id)}
-					<button type="button" class="game-row" onclick={() => openGame(game.id)}>
-						<img
-							src={getGameIcon(game)}
-							alt={game.name}
-							class="game-icon"
-							loading="lazy"
-							decoding="async"
-							onerror={(e) => {
-								const t = e.currentTarget as HTMLImageElement;
-								if (game.steam_id && !t.src.includes('header.jpg')) {
-									t.src = `https://cdn.cloudflare.steamstatic.com/steam/apps/${game.steam_id}/header.jpg`;
-								}
-							}}
-						/>
+			{#key sortBy}
+				<div class="games-list">
+					{#each sortedGames as game (game.id)}
+						<button type="button" class="game-row" onclick={() => openGame(game.id)}>
+							<img
+								src={getGameIcon(game)}
+								alt={game.name}
+								class="game-icon"
+								loading="lazy"
+								decoding="async"
+								onerror={(e) => {
+									const t = e.currentTarget as HTMLImageElement;
+									if (game.steam_id && !t.src.includes('header.jpg')) {
+										t.src = `https://cdn.cloudflare.steamstatic.com/steam/apps/${game.steam_id}/header.jpg`;
+									}
+								}}
+							/>
 
-						<div class="game-main">
-							<div class="game-head">
-								<span class="game-name">{game.name}</span>
-								{#if game.remainingHours !== null}
-									<span
-										class="hltb-tag tabular-nums"
-										title={$i18n.t('objectives.remainingTimeBadge', {
-											time: formatRemainingTimeHours(game.remainingHours)
-										})}
-									>
-										~{formatRemainingTimeHours(game.remainingHours)}
-									</span>
-								{/if}
+							<div class="game-main">
+								<div class="game-head">
+									<span class="game-name">{game.name}</span>
+									{#if game.remainingHours !== null}
+										<span
+											class="hltb-tag tabular-nums"
+											title={$i18n.t('objectives.remainingTimeBadge', {
+												time: formatRemainingTimeHours(game.remainingHours)
+											})}
+										>
+											~{formatRemainingTimeHours(game.remainingHours)}
+										</span>
+									{/if}
+								</div>
+								<div class="progress-track">
+									<div
+										class="progress-fill"
+										style:width="{Math.min(100, Math.max(0, game.progression))}%"
+									></div>
+								</div>
 							</div>
-							<div class="progress-track">
-								<div
-									class="progress-fill"
-									style:width="{Math.min(100, Math.max(0, game.progression))}%"
-								></div>
+
+							<div class="game-metrics tabular-nums">
+								<span class="game-pct">{game.progression.toFixed(1)}%</span>
+								<span class="game-fraction">{game.unlockedCount}/{game.totalCount}</span>
 							</div>
-						</div>
 
-						<div class="game-metrics tabular-nums">
-							<span class="game-pct">{game.progression.toFixed(1)}%</span>
-							<span class="game-fraction">{game.unlockedCount}/{game.totalCount}</span>
-						</div>
-
-						<svg
-							class="row-chevron"
-							width="14"
-							height="14"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2.2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							<path d="m9 18 6-6-6-6" />
-						</svg>
-					</button>
-				{/each}
-			</div>
+							<svg
+								class="row-chevron"
+								width="14"
+								height="14"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2.2"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								aria-hidden="true"
+							>
+								<path d="m9 18 6-6-6-6" />
+							</svg>
+						</button>
+					{/each}
+				</div>
+			{/key}
 		{:else}
 			<p class="empty-copy">{$i18n.t('objectives.roulette.noCandidates')}</p>
 		{/if}
@@ -797,7 +799,12 @@
 						class="easy-row"
 						onclick={() => openAchievement(ach.gameId, ach.key)}
 					>
-						<div class="easy-icon-wrap">
+						<div
+							class="easy-icon-wrap"
+							class:has-rarity-glow={hasPct}
+							data-rarity={hasPct ? rarityTier : undefined}
+							style:--rarity-color={hasPct ? rarityColor : undefined}
+						>
 							{#if ach.icon_gray || ach.icon}
 								<img
 									src={ach.icon_gray || ach.icon}
@@ -1170,7 +1177,8 @@
 	}
 
 	.roulette-cta:hover {
-		opacity: 0.9;
+		opacity: 0.92;
+		transform: translateY(-1px);
 	}
 
 	.sort-controls {
@@ -1215,12 +1223,14 @@
 		min-width: 0;
 		transition:
 			background 0.16s var(--ease-out),
-			border-color 0.16s var(--ease-out);
+			border-color 0.16s var(--ease-out),
+			transform 0.18s var(--ease-out);
 	}
 
 	.fastest-item:hover {
 		background: var(--bg-surface-elevated);
 		border-color: var(--border-hover);
+		transform: translateY(-2px);
 	}
 
 	.fastest-icon {
@@ -1282,6 +1292,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 4px;
+		animation: listIn 200ms var(--ease-out);
 	}
 
 	.game-row {
@@ -1299,12 +1310,14 @@
 		min-width: 0;
 		transition:
 			background 0.16s var(--ease-out),
-			border-color 0.16s var(--ease-out);
+			border-color 0.16s var(--ease-out),
+			transform 0.16s var(--ease-out);
 	}
 
 	.game-row:hover {
 		background: var(--surface-hover);
 		border-color: var(--border-subtle);
+		transform: translateX(2px);
 	}
 
 	.game-icon {
@@ -1352,7 +1365,7 @@
 	.progress-fill {
 		height: 100%;
 		border-radius: var(--radius-pill);
-		background: var(--active-bg);
+		background: var(--accent);
 		transition: width 0.35s var(--ease-out);
 	}
 
@@ -1414,12 +1427,14 @@
 		min-width: 0;
 		transition:
 			background 0.16s var(--ease-out),
-			border-color 0.16s var(--ease-out);
+			border-color 0.16s var(--ease-out),
+			transform 0.16s var(--ease-out);
 	}
 
 	.easy-row:hover {
 		background: var(--bg-surface-elevated);
 		border-color: var(--border-hover);
+		transform: translateY(-1px);
 	}
 
 	.easy-icon-wrap {
@@ -1433,6 +1448,59 @@
 		align-items: center;
 		justify-content: center;
 		flex-shrink: 0;
+		transition:
+			transform 0.18s var(--ease-out),
+			border-color 0.18s var(--ease-out),
+			box-shadow 0.18s var(--ease-out);
+	}
+
+	/* Muted locked rarity glow (~45% strength since these achievements are still locked) */
+	.easy-icon-wrap.has-rarity-glow {
+		border: 1px solid color-mix(in srgb, var(--rarity-color) 24%, transparent);
+		box-shadow:
+			0 0 8px color-mix(in srgb, var(--rarity-color) 16%, transparent),
+			0 0 3px color-mix(in srgb, var(--rarity-color) 11%, transparent);
+	}
+
+	.easy-icon-wrap.has-rarity-glow[data-rarity='common'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 14%, transparent);
+		box-shadow: 0 0 6px color-mix(in srgb, var(--rarity-color) 9%, transparent);
+	}
+
+	.easy-icon-wrap.has-rarity-glow:is(
+			[data-rarity='epic'],
+			[data-rarity='legendary'],
+			[data-rarity='mythic']
+		) {
+		border-color: color-mix(in srgb, var(--rarity-color) 32%, transparent);
+		box-shadow:
+			0 0 11px color-mix(in srgb, var(--rarity-color) 22%, transparent),
+			0 0 4px color-mix(in srgb, var(--rarity-color) 15%, transparent);
+	}
+
+	.easy-row:hover .easy-icon-wrap.has-rarity-glow {
+		transform: scale(1.04);
+		border-color: color-mix(in srgb, var(--rarity-color) 36%, transparent);
+		box-shadow:
+			0 0 11px color-mix(in srgb, var(--rarity-color) 24%, transparent),
+			0 0 4px color-mix(in srgb, var(--rarity-color) 16%, transparent);
+	}
+
+	.easy-row:hover .easy-icon-wrap.has-rarity-glow[data-rarity='common'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 22%, transparent);
+		box-shadow: 0 0 8px color-mix(in srgb, var(--rarity-color) 14%, transparent);
+	}
+
+	.easy-row:hover
+		.easy-icon-wrap.has-rarity-glow:is(
+			[data-rarity='epic'],
+			[data-rarity='legendary'],
+			[data-rarity='mythic']
+		) {
+		border-color: color-mix(in srgb, var(--rarity-color) 46%, transparent);
+		box-shadow:
+			0 0 14px color-mix(in srgb, var(--rarity-color) 30%, transparent),
+			0 0 5px color-mix(in srgb, var(--rarity-color) 20%, transparent);
 	}
 
 	.easy-icon {
@@ -1541,7 +1609,7 @@
 		flex-direction: column;
 		gap: 18px;
 		outline: none;
-		animation: rouletteSpringIn 0.24s var(--ease-out) both;
+		animation: rouletteSpringIn 0.24s var(--ease-spring) both;
 	}
 
 	.roulette-header {
@@ -1621,12 +1689,8 @@
 	}
 
 	.roulette-stage.is-landed {
-		border-color: rgba(255, 255, 255, 0.28);
+		border-color: var(--accent-border);
 		animation: rouletteLandFlash 0.45s var(--ease-out);
-	}
-
-	:global([data-theme='light']) .roulette-stage.is-landed {
-		border-color: rgba(24, 24, 27, 0.35);
 	}
 
 	.roulette-stage-top {
@@ -1660,7 +1724,7 @@
 		width: 6px;
 		height: 6px;
 		border-radius: 50%;
-		background: var(--text-primary);
+		background: var(--accent);
 		animation: spinPulse 0.7s ease-in-out infinite;
 	}
 
@@ -1813,7 +1877,8 @@
 		transition:
 			background 0.16s var(--ease-out),
 			border-color 0.16s var(--ease-out),
-			opacity 0.16s var(--ease-out);
+			opacity 0.16s var(--ease-out),
+			transform 0.16s var(--ease-out);
 	}
 
 	.roulette-btn-secondary {
@@ -1825,6 +1890,7 @@
 	.roulette-btn-secondary:hover:not(:disabled) {
 		border-color: var(--border-hover);
 		background: var(--surface-3);
+		transform: translateY(-1px);
 	}
 
 	.roulette-btn-primary {
@@ -1834,7 +1900,8 @@
 	}
 
 	.roulette-btn-primary:hover:not(:disabled) {
-		opacity: 0.9;
+		opacity: 0.92;
+		transform: translateY(-1px);
 	}
 
 	.roulette-btn-secondary:disabled,
@@ -1845,6 +1912,17 @@
 
 	.spinning-icon {
 		animation: spinRotate 0.7s linear infinite;
+	}
+
+	@keyframes listIn {
+		from {
+			opacity: 0;
+			transform: translateY(5px);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0);
+		}
 	}
 
 	@keyframes rouletteFadeIn {
@@ -1859,7 +1937,7 @@
 	@keyframes rouletteSpringIn {
 		from {
 			opacity: 0;
-			transform: scale(0.97) translateY(8px);
+			transform: scale(0.96) translateY(8px);
 		}
 		to {
 			opacity: 1;
@@ -1903,6 +1981,18 @@
 		}
 		to {
 			transform: rotate(360deg);
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.games-list,
+		.roulette-overlay,
+		.roulette-modal,
+		.roulette-stage.is-landed,
+		.roulette-card.tick-cycling,
+		.spin-dot,
+		.spinning-icon {
+			animation: none;
 		}
 	}
 

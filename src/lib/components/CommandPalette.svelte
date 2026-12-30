@@ -266,6 +266,7 @@
 		align-items: flex-start;
 		justify-content: center;
 		padding: min(14vh, 110px) 20px 24px;
+		animation: palette-fade-in var(--dur-fast) var(--ease-out) backwards;
 	}
 
 	.palette-backdrop {
@@ -287,6 +288,8 @@
 		overflow: hidden;
 		display: flex;
 		flex-direction: column;
+		transform-origin: top center;
+		animation: palette-spring-in var(--dur-med) var(--ease-spring) backwards;
 	}
 
 	.palette-input-row {
@@ -350,11 +353,16 @@
 		color: var(--text-primary);
 		text-align: left;
 		cursor: pointer;
-		transition: background 0.12s var(--ease-out);
+		transition:
+			background var(--dur-fast) var(--ease-out),
+			transform var(--dur-fast) var(--ease-out),
+			box-shadow var(--dur-fast) var(--ease-out);
 	}
 
 	.palette-item.active {
 		background: var(--bg-surface-elevated);
+		transform: translateX(3px);
+		box-shadow: inset 2px 0 0 var(--accent);
 	}
 
 	.item-thumb {
@@ -425,5 +433,36 @@
 		text-align: center;
 		font-size: 13px;
 		color: var(--text-muted);
+	}
+
+	@keyframes palette-fade-in {
+		from {
+			opacity: 0;
+		}
+		to {
+			opacity: 1;
+		}
+	}
+
+	@keyframes palette-spring-in {
+		from {
+			opacity: 0;
+			transform: scale(0.96) translateY(-10px);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.palette-overlay,
+		.palette-dialog {
+			animation: none;
+		}
+
+		.palette-item.active {
+			transform: none;
+		}
 	}
 </style>

@@ -39,7 +39,6 @@
 	import BentoCard from '$lib/components/BentoCard.svelte';
 	import FilterPills, { type FilterPillItem } from '$lib/components/FilterPills.svelte';
 	import AchievementRow from '$lib/components/AchievementRow.svelte';
-	import ArtworkModal from '$lib/components/ArtworkModal.svelte';
 	import GameProgressMap from '$lib/game/GameProgressMap.svelte';
 
 	let { game }: { game: Game | null } = $props();
@@ -86,7 +85,6 @@
 	let markersMenuOpen = $state(false);
 	let exportMenuOpen = $state(false);
 	let openRowMenuKey = $state<string | null>(null);
-	let artworkModalOpen = $state(false);
 
 	// Collection tags inline editor
 	let addingTag = $state(false);
@@ -132,7 +130,6 @@
 		markersMenuOpen = false;
 		exportMenuOpen = false;
 		openRowMenuKey = null;
-		artworkModalOpen = false;
 		revealed = false;
 		addingTag = false;
 		newTag = '';
@@ -332,7 +329,7 @@
 		let unlisten: (() => void) | undefined;
 
 		const handleKeydown = (e: KeyboardEvent) => {
-			if (get(settingsOpen) || artworkModalOpen) return;
+			if (get(settingsOpen)) return;
 			if (e.key === 'Escape' && (markersMenuOpen || exportMenuOpen || openRowMenuKey)) {
 				markersMenuOpen = false;
 				exportMenuOpen = false;
@@ -941,204 +938,6 @@
 {:else}
 	<div class="game-page">
 		<HeroBanner {game} {isRunning}>
-			{#snippet topRight()}
-				<nav class="hero-nav-pill" aria-label="Game navigation">
-					<button
-						type="button"
-						class="hero-nav-step"
-						disabled={!prevGame}
-						aria-label={$i18n.t('game.prevGame')}
-						title={prevGame ? prevGame.name || prevGame.id : $i18n.t('game.prevGame')}
-						onclick={() => prevGame && goToGame(prevGame.id)}
-					>
-						<svg
-							width="13"
-							height="13"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2.2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							<path d="M15 18l-6-6 6-6" />
-						</svg>
-					</button>
-					<span class="hero-nav-count tabular-nums">
-						{currentIndex >= 0 ? currentIndex + 1 : 0} / {$games.length}
-					</span>
-					<button
-						type="button"
-						class="hero-nav-step"
-						disabled={!nextGame}
-						aria-label={$i18n.t('game.nextGame')}
-						title={nextGame ? nextGame.name || nextGame.id : $i18n.t('game.nextGame')}
-						onclick={() => nextGame && goToGame(nextGame.id)}
-					>
-						<svg
-							width="13"
-							height="13"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2.2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							<path d="M9 18l6-6-6-6" />
-						</svg>
-					</button>
-				</nav>
-
-				<button
-					type="button"
-					class="hero-icon-pill"
-					class:active={game.is_favorite}
-					aria-pressed={game.is_favorite}
-					aria-label={$i18n.t(
-						game.is_favorite ? 'games.action.removeFavorite' : 'games.action.addFavorite'
-					)}
-					title={$i18n.t(
-						game.is_favorite ? 'games.action.removeFavorite' : 'games.action.addFavorite'
-					)}
-					onclick={() => void toggleGameFavorite(game.id)}
-				>
-					<svg
-						width="15"
-						height="15"
-						viewBox="0 0 24 24"
-						fill={game.is_favorite ? 'currentColor' : 'none'}
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
-						<path
-							d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
-						/>
-					</svg>
-				</button>
-
-				<button
-					type="button"
-					class="hero-util-pill"
-					class:active={activeView === 'map'}
-					aria-pressed={activeView === 'map'}
-					onclick={() => (activeView = activeView === 'map' ? 'achievements' : 'map')}
-				>
-					<svg
-						width="14"
-						height="14"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
-						<polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6" />
-						<line x1="8" y1="2" x2="8" y2="18" />
-						<line x1="16" y1="6" x2="16" y2="22" />
-					</svg>
-					<span>{$i18n.t('game.progressMapBtn')}</span>
-				</button>
-
-				<div class="hero-dropdown-wrap" data-export-popover>
-					<button
-						type="button"
-						class="hero-util-pill"
-						class:active={exportMenuOpen}
-						aria-haspopup="menu"
-						aria-expanded={exportMenuOpen}
-						onclick={() => (exportMenuOpen = !exportMenuOpen)}
-					>
-						<svg
-							width="14"
-							height="14"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
-						>
-							<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-							<polyline points="7 10 12 15 17 10" />
-							<line x1="12" y1="15" x2="12" y2="3" />
-						</svg>
-						<span>{$i18n.t('game.export')}</span>
-						<svg
-							width="11"
-							height="11"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2.4"
-							aria-hidden="true"
-						>
-							<polyline points="6 9 12 15 18 9" />
-						</svg>
-					</button>
-
-					{#if exportMenuOpen}
-						<div class="kuro-menu" role="menu">
-							<button
-								type="button"
-								role="menuitem"
-								class="kuro-menu-item"
-								onclick={() => void handleExportGame()}
-							>
-								<span>{$i18n.t('game.exportJson')}</span>
-							</button>
-							<button
-								type="button"
-								role="menuitem"
-								class="kuro-menu-item"
-								onclick={() => void handleExportGamePdf()}
-							>
-								<span>{$i18n.t('game.exportPdf')}</span>
-							</button>
-							<div class="kuro-menu-sep" role="separator"></div>
-							<button
-								type="button"
-								role="menuitem"
-								class="kuro-menu-item"
-								onclick={() => {
-									exportMenuOpen = false;
-									void openProfilesFolder();
-								}}
-							>
-								<span>{$i18n.t('game.exportFolder')}</span>
-							</button>
-						</div>
-					{/if}
-				</div>
-
-				<button type="button" class="hero-util-pill" onclick={() => (artworkModalOpen = true)}>
-					<svg
-						width="14"
-						height="14"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
-						<rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-						<circle cx="8.5" cy="8.5" r="1.5" />
-						<polyline points="21 15 16 10 5 21" />
-					</svg>
-					<span>{$i18n.t('hero.customizeBg')}</span>
-				</button>
-			{/snippet}
-
 			{#snippet actions()}
 				<div class="hero-pills-row">
 					{#if platformLabel}
@@ -1615,11 +1414,150 @@
 				</BentoCard>
 			</div>
 
-			<!-- Main Section: Achievements or Progress Map -->
-			<section class="achievements-section">
-				{#if activeView === 'map'}
-					<div class="map-toolbar">
-						<button type="button" class="eye-pill" onclick={() => (activeView = 'achievements')}>
+			<!-- Sticky Action Bar -->
+			<div class="game-action-bar">
+				<div class="action-bar-left">
+					<button
+						type="button"
+						class="action-pill is-favorite"
+						class:active={game.is_favorite}
+						aria-pressed={game.is_favorite}
+						aria-label={$i18n.t(
+							game.is_favorite ? 'games.action.removeFavorite' : 'games.action.addFavorite'
+						)}
+						title={$i18n.t(
+							game.is_favorite ? 'games.action.removeFavorite' : 'games.action.addFavorite'
+						)}
+						onclick={() => void toggleGameFavorite(game.id)}
+					>
+						<svg
+							width="14"
+							height="14"
+							viewBox="0 0 24 24"
+							fill={game.is_favorite ? 'currentColor' : 'none'}
+							stroke="currentColor"
+							stroke-width="2"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+							aria-hidden="true"
+						>
+							<path
+								d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
+							/>
+						</svg>
+						<span>{$i18n.t('game.favorite')}</span>
+					</button>
+
+					<button
+						type="button"
+						class="action-pill"
+						class:active={activeView === 'map'}
+						aria-pressed={activeView === 'map'}
+						onclick={() => (activeView = activeView === 'map' ? 'achievements' : 'map')}
+					>
+						<svg
+							width="14"
+							height="14"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+							aria-hidden="true"
+						>
+							<polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6" />
+							<line x1="8" y1="2" x2="8" y2="18" />
+							<line x1="16" y1="6" x2="16" y2="22" />
+						</svg>
+						<span>{$i18n.t('game.progressMapBtn')}</span>
+					</button>
+
+					<div class="action-dropdown-wrap" data-export-popover>
+						<button
+							type="button"
+							class="action-pill"
+							class:active={exportMenuOpen}
+							aria-haspopup="menu"
+							aria-expanded={exportMenuOpen}
+							onclick={() => (exportMenuOpen = !exportMenuOpen)}
+						>
+							<svg
+								width="14"
+								height="14"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								aria-hidden="true"
+							>
+								<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+								<polyline points="7 10 12 15 17 10" />
+								<line x1="12" y1="15" x2="12" y2="3" />
+							</svg>
+							<span>{$i18n.t('game.export')}</span>
+							<svg
+								class="chevron-icon"
+								class:is-open={exportMenuOpen}
+								width="11"
+								height="11"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2.4"
+								aria-hidden="true"
+							>
+								<polyline points="6 9 12 15 18 9" />
+							</svg>
+						</button>
+
+						{#if exportMenuOpen}
+							<div class="kuro-menu is-left" role="menu">
+								<button
+									type="button"
+									role="menuitem"
+									class="kuro-menu-item"
+									onclick={() => void handleExportGame()}
+								>
+									<span>{$i18n.t('game.exportJson')}</span>
+								</button>
+								<button
+									type="button"
+									role="menuitem"
+									class="kuro-menu-item"
+									onclick={() => void handleExportGamePdf()}
+								>
+									<span>{$i18n.t('game.exportPdf')}</span>
+								</button>
+								<div class="kuro-menu-sep" role="separator"></div>
+								<button
+									type="button"
+									role="menuitem"
+									class="kuro-menu-item"
+									onclick={() => {
+										exportMenuOpen = false;
+										void openProfilesFolder();
+									}}
+								>
+									<span>{$i18n.t('game.exportFolder')}</span>
+								</button>
+							</div>
+						{/if}
+					</div>
+				</div>
+
+				<div class="action-bar-right">
+					<nav class="action-nav-pill" aria-label="Game navigation">
+						<button
+							type="button"
+							class="action-nav-step"
+							disabled={!prevGame}
+							aria-label={$i18n.t('game.prevGame')}
+							title={prevGame ? prevGame.name || prevGame.id : $i18n.t('game.prevGame')}
+							onclick={() => prevGame && goToGame(prevGame.id)}
+						>
 							<svg
 								width="13"
 								height="13"
@@ -1631,259 +1569,87 @@
 								stroke-linejoin="round"
 								aria-hidden="true"
 							>
-								<path d="M19 12H5" />
-								<polyline points="12 19 5 12 12 5" />
+								<path d="M15 18l-6-6 6-6" />
 							</svg>
-							<span>{$i18n.t('game.backToAchievements')}</span>
 						</button>
-
+						<span class="action-nav-count tabular-nums">
+							{currentIndex >= 0 ? currentIndex + 1 : 0} / {$games.length}
+						</span>
 						<button
 							type="button"
-							class="eye-pill"
-							class:active={revealed}
-							aria-pressed={revealed}
-							onclick={toggleRevealed}
+							class="action-nav-step"
+							disabled={!nextGame}
+							aria-label={$i18n.t('game.nextGame')}
+							title={nextGame ? nextGame.name || nextGame.id : $i18n.t('game.nextGame')}
+							onclick={() => nextGame && goToGame(nextGame.id)}
 						>
-							{#if revealed}
-								<svg
-									width="13"
-									height="13"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									stroke-width="2"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									aria-hidden="true"
-								>
-									<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-									<circle cx="12" cy="12" r="3" />
-								</svg>
-							{:else}
-								<svg
-									width="13"
-									height="13"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									stroke-width="2"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									aria-hidden="true"
-								>
-									<path
-										d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"
-									/>
-									<line x1="1" y1="1" x2="23" y2="23" />
-								</svg>
-							{/if}
-							<span>{$i18n.t(revealed ? 'game.hideSecrets' : 'game.revealSecrets')}</span>
-						</button>
-					</div>
-
-					<GameProgressMap
-						{mapAchievements}
-						{unlockedCount}
-						{totalCount}
-						{revealed}
-						onSelectAchievement={(key) => void scrollToAchievementKey(key)}
-					/>
-				{:else}
-					{#if hasSets}
-						<div class="sets-strip">
-							<FilterPills
-								items={setFilterItems}
-								activeId={activeSetId}
-								onchange={(id) => (activeSetId = id)}
-								size="sm"
-								ariaLabel={$i18n.t('game.allSets')}
-							/>
-						</div>
-					{/if}
-
-					<header class="ach-controls-bar">
-						<div class="ach-controls-left">
-							<FilterPills
-								items={statusFilterItems}
-								activeId={filter}
-								onchange={(id) => (filter = id as StatusFilter)}
-								ariaLabel={$i18n.t('games.filter.status')}
-							/>
-
-							<button
-								type="button"
-								class="eye-pill"
-								class:active={revealed}
-								aria-pressed={revealed}
-								onclick={toggleRevealed}
+							<svg
+								width="13"
+								height="13"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2.2"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								aria-hidden="true"
 							>
-								{#if revealed}
-									<svg
-										width="13"
-										height="13"
-										viewBox="0 0 24 24"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="2"
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										aria-hidden="true"
-									>
-										<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-										<circle cx="12" cy="12" r="3" />
-									</svg>
-								{:else}
-									<svg
-										width="13"
-										height="13"
-										viewBox="0 0 24 24"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="2"
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										aria-hidden="true"
-									>
-										<path
-											d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"
-										/>
-										<line x1="1" y1="1" x2="23" y2="23" />
-									</svg>
-								{/if}
-								<span>{$i18n.t(revealed ? 'game.hideSecrets' : 'game.revealSecrets')}</span>
-							</button>
-						</div>
+								<path d="M9 18l6-6-6-6" />
+							</svg>
+						</button>
+					</nav>
+				</div>
+			</div>
 
-						<div class="ach-controls-right">
-							<div class="search-wrap">
-								<svg
-									width="13"
-									height="13"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									stroke-width="2.2"
-									aria-hidden="true"
-								>
-									<circle cx="11" cy="11" r="8" />
-									<line x1="21" y1="21" x2="16.65" y2="16.65" />
-								</svg>
-								<input
-									class="search-input"
-									type="search"
-									placeholder={$i18n.t('game.searchAchievement')}
-									aria-label={$i18n.t('game.searchAchievement')}
-									bind:value={search}
-								/>
-								{#if search}
-									<button
-										type="button"
-										class="search-clear"
-										aria-label={$i18n.t('button.close')}
-										onclick={() => (search = '')}
-									>
-										×
-									</button>
-								{/if}
-								<span class="search-count tabular-nums">{filteredCount} / {visibleTotalCount}</span>
-							</div>
-
-							<div class="markers-wrap" data-markers-popover>
+			<!-- Main Section: Achievements or Progress Map -->
+			<section class="achievements-section">
+				{#key activeView}
+					<div class="view-panel">
+						{#if activeView === 'map'}
+							<div class="map-toolbar">
 								<button
 									type="button"
-									class="control-pill"
-									class:active={activeAchTagFilter !== 'all'}
-									aria-haspopup="menu"
-									aria-expanded={markersMenuOpen}
-									onclick={() => (markersMenuOpen = !markersMenuOpen)}
+									class="eye-pill"
+									onclick={() => (activeView = 'achievements')}
 								>
-									<span>
-										{activeAchTagFilter === 'all'
-											? $i18n.t('game.tag.markers')
-											: tagLabels[activeAchTagFilter]}
-									</span>
 									<svg
-										width="11"
-										height="11"
+										width="13"
+										height="13"
 										viewBox="0 0 24 24"
 										fill="none"
 										stroke="currentColor"
-										stroke-width="2.4"
+										stroke-width="2.2"
+										stroke-linecap="round"
+										stroke-linejoin="round"
 										aria-hidden="true"
 									>
-										<polyline points="6 9 12 15 18 9" />
+										<path d="M19 12H5" />
+										<polyline points="12 19 5 12 12 5" />
 									</svg>
+									<span>{$i18n.t('game.backToAchievements')}</span>
 								</button>
 
-								{#if markersMenuOpen}
-									<div class="kuro-menu" role="menu">
-										{#each ACHIEVEMENT_TAG_KEYS as tagKey (tagKey)}
-											{@const active = activeAchTagFilter === tagKey}
-											<button
-												type="button"
-												role="menuitemradio"
-												aria-checked={active}
-												class="kuro-menu-item"
-												class:active
-												onclick={() => {
-													activeAchTagFilter = active ? 'all' : tagKey;
-													markersMenuOpen = false;
-												}}
-											>
-												<span>{tagLabels[tagKey]}</span>
-												<span class="kuro-menu-count tabular-nums">{achTagStats.total[tagKey]}</span
-												>
-											</button>
-										{/each}
-										{#if activeAchTagFilter !== 'all'}
-											<div class="kuro-menu-sep" role="separator"></div>
-											<button
-												type="button"
-												role="menuitem"
-												class="kuro-menu-item is-muted"
-												onclick={() => {
-													activeAchTagFilter = 'all';
-													markersMenuOpen = false;
-												}}
-											>
-												<span>{$i18n.t('game.clearFilters')}</span>
-											</button>
-										{/if}
-									</div>
-								{/if}
-							</div>
-
-							<div class="sort-group">
-								<select
-									class="sort-select"
-									aria-label={$i18n.t('games.sort.label')}
-									bind:value={sort}
-								>
-									<option value="rarity">{$i18n.t('game.sort.rarity')}</option>
-									<option value="date">{$i18n.t('game.sort.date')}</option>
-									<option value="name">{$i18n.t('game.sort.name')}</option>
-								</select>
-
 								<button
 									type="button"
-									class="order-btn"
-									onclick={() => (sortOrder = sortOrder === 'asc' ? 'desc' : 'asc')}
-									aria-label={sortOrder === 'asc'
-										? $i18n.t('game.sort.asc')
-										: $i18n.t('game.sort.desc')}
-									title={sortOrder === 'asc' ? $i18n.t('game.sort.asc') : $i18n.t('game.sort.desc')}
+									class="eye-pill"
+									class:active={revealed}
+									aria-pressed={revealed}
+									onclick={toggleRevealed}
 								>
-									{#if sortOrder === 'asc'}
+									{#if revealed}
 										<svg
 											width="13"
 											height="13"
 											viewBox="0 0 24 24"
 											fill="none"
 											stroke="currentColor"
-											stroke-width="2.3"
+											stroke-width="2"
+											stroke-linecap="round"
+											stroke-linejoin="round"
 											aria-hidden="true"
 										>
-											<path d="M12 19V5M5 12l7-7 7 7" />
+											<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+											<circle cx="12" cy="12" r="3" />
 										</svg>
 									{:else}
 										<svg
@@ -1892,79 +1658,311 @@
 											viewBox="0 0 24 24"
 											fill="none"
 											stroke="currentColor"
-											stroke-width="2.3"
+											stroke-width="2"
+											stroke-linecap="round"
+											stroke-linejoin="round"
 											aria-hidden="true"
 										>
-											<path d="M12 5v14M5 12l7 7 7-7" />
+											<path
+												d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"
+											/>
+											<line x1="1" y1="1" x2="23" y2="23" />
 										</svg>
 									{/if}
+									<span>{$i18n.t(revealed ? 'game.hideSecrets' : 'game.revealSecrets')}</span>
 								</button>
 							</div>
-						</div>
-					</header>
 
-					{#if loading}
-						<div class="state-msg">{$i18n.t('game.loading')}</div>
-					{:else if filteredCount === 0}
-						<div class="empty-state">
-							<p>{$i18n.t('game.noAchievementFound')}</p>
-							{#if hasActiveFilter}
-								<button type="button" class="clear-filters-btn" onclick={clearAllFilters}>
-									{$i18n.t('game.clearFilters')}
-								</button>
+							<GameProgressMap
+								{mapAchievements}
+								{unlockedCount}
+								{totalCount}
+								{revealed}
+								onSelectAchievement={(key) => void scrollToAchievementKey(key)}
+							/>
+						{:else}
+							{#if hasSets}
+								<div class="sets-strip">
+									<FilterPills
+										items={setFilterItems}
+										activeId={activeSetId}
+										onchange={(id) => (activeSetId = id)}
+										size="sm"
+										ariaLabel={$i18n.t('game.allSets')}
+									/>
+								</div>
 							{/if}
-						</div>
-					{:else if hasSets}
-						<div class="ach-sections">
-							{#each visibleSections as section (section.id)}
-								{#if section.filteredAchievements.length > 0}
-									<section class="ach-set-section">
-										<header class="ach-set-header">
-											<div class="ach-set-title-group">
-												<h2 class="ach-set-title">{section.title}</h2>
-												{#if section.isDlc}
-													<span class="set-meta-tag">{$i18n.t('game.dlcBadge')}</span>
-												{/if}
-												{#if section.archived}
-													<span class="set-meta-tag">{$i18n.t('game.archived')}</span>
+
+							<header class="ach-controls-bar">
+								<div class="ach-controls-left">
+									<FilterPills
+										items={statusFilterItems}
+										activeId={filter}
+										onchange={(id) => (filter = id as StatusFilter)}
+										ariaLabel={$i18n.t('games.filter.status')}
+									/>
+
+									<button
+										type="button"
+										class="eye-pill"
+										class:active={revealed}
+										aria-pressed={revealed}
+										onclick={toggleRevealed}
+									>
+										{#if revealed}
+											<svg
+												width="13"
+												height="13"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="2"
+												stroke-linecap="round"
+												stroke-linejoin="round"
+												aria-hidden="true"
+											>
+												<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+												<circle cx="12" cy="12" r="3" />
+											</svg>
+										{:else}
+											<svg
+												width="13"
+												height="13"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="2"
+												stroke-linecap="round"
+												stroke-linejoin="round"
+												aria-hidden="true"
+											>
+												<path
+													d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"
+												/>
+												<line x1="1" y1="1" x2="23" y2="23" />
+											</svg>
+										{/if}
+										<span>{$i18n.t(revealed ? 'game.hideSecrets' : 'game.revealSecrets')}</span>
+									</button>
+								</div>
+
+								<div class="ach-controls-right">
+									<div class="search-wrap">
+										<svg
+											width="13"
+											height="13"
+											viewBox="0 0 24 24"
+											fill="none"
+											stroke="currentColor"
+											stroke-width="2.2"
+											aria-hidden="true"
+										>
+											<circle cx="11" cy="11" r="8" />
+											<line x1="21" y1="21" x2="16.65" y2="16.65" />
+										</svg>
+										<input
+											class="search-input"
+											type="search"
+											placeholder={$i18n.t('game.searchAchievement')}
+											aria-label={$i18n.t('game.searchAchievement')}
+											bind:value={search}
+										/>
+										{#if search}
+											<button
+												type="button"
+												class="search-clear"
+												aria-label={$i18n.t('button.close')}
+												onclick={() => (search = '')}
+											>
+												×
+											</button>
+										{/if}
+										<span class="search-count tabular-nums"
+											>{filteredCount} / {visibleTotalCount}</span
+										>
+									</div>
+
+									<div class="markers-wrap" data-markers-popover>
+										<button
+											type="button"
+											class="control-pill"
+											class:active={activeAchTagFilter !== 'all'}
+											aria-haspopup="menu"
+											aria-expanded={markersMenuOpen}
+											onclick={() => (markersMenuOpen = !markersMenuOpen)}
+										>
+											<span>
+												{activeAchTagFilter === 'all'
+													? $i18n.t('game.tag.markers')
+													: tagLabels[activeAchTagFilter]}
+											</span>
+											<svg
+												class="chevron-icon"
+												class:is-open={markersMenuOpen}
+												width="11"
+												height="11"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="2.4"
+												aria-hidden="true"
+											>
+												<polyline points="6 9 12 15 18 9" />
+											</svg>
+										</button>
+
+										{#if markersMenuOpen}
+											<div class="kuro-menu" role="menu">
+												{#each ACHIEVEMENT_TAG_KEYS as tagKey (tagKey)}
+													{@const active = activeAchTagFilter === tagKey}
+													<button
+														type="button"
+														role="menuitemradio"
+														aria-checked={active}
+														class="kuro-menu-item"
+														class:active
+														onclick={() => {
+															activeAchTagFilter = active ? 'all' : tagKey;
+															markersMenuOpen = false;
+														}}
+													>
+														<span>{tagLabels[tagKey]}</span>
+														<span class="kuro-menu-count tabular-nums"
+															>{achTagStats.total[tagKey]}</span
+														>
+													</button>
+												{/each}
+												{#if activeAchTagFilter !== 'all'}
+													<div class="kuro-menu-sep" role="separator"></div>
+													<button
+														type="button"
+														role="menuitem"
+														class="kuro-menu-item is-muted"
+														onclick={() => {
+															activeAchTagFilter = 'all';
+															markersMenuOpen = false;
+														}}
+													>
+														<span>{$i18n.t('game.clearFilters')}</span>
+													</button>
 												{/if}
 											</div>
-											<div class="ach-set-progress">
-												<span class="ach-set-stats tabular-nums">
-													{section.unlocked} / {section.total} ({section.displayPct}%)
-												</span>
-												<div class="ach-set-bar-track" aria-hidden="true">
-													<div
-														class="ach-set-bar-fill"
-														class:is-gold={section.total > 0 && section.unlocked === section.total}
-														style:width="{section.pct}%"
-													></div>
+										{/if}
+									</div>
+
+									<div class="sort-group">
+										<select
+											class="sort-select"
+											aria-label={$i18n.t('games.sort.label')}
+											bind:value={sort}
+										>
+											<option value="rarity">{$i18n.t('game.sort.rarity')}</option>
+											<option value="date">{$i18n.t('game.sort.date')}</option>
+											<option value="name">{$i18n.t('game.sort.name')}</option>
+										</select>
+
+										<button
+											type="button"
+											class="order-btn"
+											onclick={() => (sortOrder = sortOrder === 'asc' ? 'desc' : 'asc')}
+											aria-label={sortOrder === 'asc'
+												? $i18n.t('game.sort.asc')
+												: $i18n.t('game.sort.desc')}
+											title={sortOrder === 'asc'
+												? $i18n.t('game.sort.asc')
+												: $i18n.t('game.sort.desc')}
+										>
+											{#if sortOrder === 'asc'}
+												<svg
+													width="13"
+													height="13"
+													viewBox="0 0 24 24"
+													fill="none"
+													stroke="currentColor"
+													stroke-width="2.3"
+													aria-hidden="true"
+												>
+													<path d="M12 19V5M5 12l7-7 7 7" />
+												</svg>
+											{:else}
+												<svg
+													width="13"
+													height="13"
+													viewBox="0 0 24 24"
+													fill="none"
+													stroke="currentColor"
+													stroke-width="2.3"
+													aria-hidden="true"
+												>
+													<path d="M12 5v14M5 12l7 7 7-7" />
+												</svg>
+											{/if}
+										</button>
+									</div>
+								</div>
+							</header>
+
+							{#if loading}
+								<div class="state-msg">{$i18n.t('game.loading')}</div>
+							{:else if filteredCount === 0}
+								<div class="empty-state">
+									<p>{$i18n.t('game.noAchievementFound')}</p>
+									{#if hasActiveFilter}
+										<button type="button" class="clear-filters-btn" onclick={clearAllFilters}>
+											{$i18n.t('game.clearFilters')}
+										</button>
+									{/if}
+								</div>
+							{:else if hasSets}
+								<div class="ach-sections">
+									{#each visibleSections as section (section.id)}
+										{#if section.filteredAchievements.length > 0}
+											<section class="ach-set-section">
+												<header class="ach-set-header">
+													<div class="ach-set-title-group">
+														<h2 class="ach-set-title">{section.title}</h2>
+														{#if section.isDlc}
+															<span class="set-meta-tag">{$i18n.t('game.dlcBadge')}</span>
+														{/if}
+														{#if section.archived}
+															<span class="set-meta-tag">{$i18n.t('game.archived')}</span>
+														{/if}
+													</div>
+													<div class="ach-set-progress">
+														<span class="ach-set-stats tabular-nums">
+															{section.unlocked} / {section.total} ({section.displayPct}%)
+														</span>
+														<div class="ach-set-bar-track" aria-hidden="true">
+															<div
+																class="ach-set-bar-fill"
+																class:is-gold={section.total > 0 &&
+																	section.unlocked === section.total}
+																style:width="{section.pct}%"
+															></div>
+														</div>
+													</div>
+												</header>
+												<div class="ach-grid">
+													{#each section.filteredAchievements as ach (ach.key)}
+														{@render achCard(ach, Boolean(ach.archived || section.archived))}
+													{/each}
 												</div>
-											</div>
-										</header>
-										<div class="ach-grid">
-											{#each section.filteredAchievements as ach (ach.key)}
-												{@render achCard(ach, Boolean(ach.archived || section.archived))}
-											{/each}
-										</div>
-									</section>
-								{/if}
-							{/each}
-						</div>
-					{:else}
-						<div class="ach-grid">
-							{#each flatFiltered as item (item.ach.key)}
-								{@render achCard(item.ach, item.isArchived)}
-							{/each}
-						</div>
-					{/if}
-				{/if}
+											</section>
+										{/if}
+									{/each}
+								</div>
+							{:else}
+								<div class="ach-grid">
+									{#each flatFiltered as item (item.ach.key)}
+										{@render achCard(item.ach, item.isArchived)}
+									{/each}
+								</div>
+							{/if}
+						{/if}
+					</div>
+				{/key}
 			</section>
 		</div>
-
-		{#if artworkModalOpen}
-			<ArtworkModal {game} onclose={() => (artworkModalOpen = false)} />
-		{/if}
 
 		{#if exportNotice}
 			<div
@@ -2054,20 +2052,106 @@
 		min-width: 0;
 	}
 
-	/* ── Hero Top-Right Utility Controls ── */
-	.hero-nav-pill {
+	/* ── Sticky Action Bar (Below Bento Strip) ── */
+	.game-action-bar {
+		position: sticky;
+		top: 66px;
+		z-index: 35;
+		background: var(--bg-floating);
+		backdrop-filter: blur(18px);
+		-webkit-backdrop-filter: blur(18px);
+		border: 1px solid var(--border-subtle);
+		border-radius: var(--radius-lg);
+		box-shadow: var(--shadow-floating);
+		padding: 8px 12px;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
+		flex-wrap: wrap;
+	}
+
+	.action-bar-left,
+	.action-bar-right {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		flex-wrap: wrap;
+	}
+
+	.action-bar-right {
+		margin-left: auto;
+	}
+
+	.action-pill {
+		height: 34px;
+		padding: 0 14px;
+		border-radius: var(--radius-pill);
+		border: 1px solid var(--border-subtle);
+		background: var(--bg-surface);
+		color: var(--text-secondary);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 7px;
+		font-size: 12.5px;
+		font-weight: 500;
+		white-space: nowrap;
+		cursor: pointer;
+		transition:
+			background var(--dur-fast, 160ms) var(--ease-out),
+			color var(--dur-fast, 160ms) var(--ease-out),
+			border-color var(--dur-fast, 160ms) var(--ease-out),
+			box-shadow var(--dur-fast, 160ms) var(--ease-out),
+			transform var(--dur-fast, 160ms) var(--ease-out);
+	}
+
+	.action-pill:hover {
+		background: var(--bg-surface-elevated);
+		border-color: var(--border-hover);
+		color: var(--text-primary);
+		transform: translateY(-1px);
+	}
+
+	.action-pill:active {
+		transform: scale(0.98);
+	}
+
+	.action-pill.active {
+		background: var(--active-bg);
+		color: var(--active-text);
+		border-color: transparent;
+		box-shadow: 0 0 14px var(--accent-glow, transparent);
+		font-weight: 600;
+	}
+
+	.action-pill.is-favorite.active svg {
+		animation: heartPop var(--dur-med, 260ms) var(--ease-spring, var(--ease-out));
+	}
+
+	.chevron-icon {
+		transition: transform var(--dur-fast, 160ms) var(--ease-out);
+	}
+
+	.chevron-icon.is-open {
+		transform: rotate(180deg);
+	}
+
+	.action-dropdown-wrap {
+		position: relative;
+	}
+
+	.action-nav-pill {
 		display: inline-flex;
 		align-items: center;
 		height: 34px;
 		padding: 0 4px;
 		border-radius: var(--radius-pill);
-		background: var(--bg-floating);
+		background: var(--bg-surface);
 		border: 1px solid var(--border-subtle);
-		backdrop-filter: blur(16px);
-		-webkit-backdrop-filter: blur(16px);
 	}
 
-	.hero-nav-step {
+	.action-nav-step {
 		width: 26px;
 		height: 26px;
 		border-radius: 50%;
@@ -2079,77 +2163,87 @@
 		justify-content: center;
 		cursor: pointer;
 		transition:
-			background 0.14s var(--ease-out),
-			color 0.14s var(--ease-out);
+			background var(--dur-fast, 140ms) var(--ease-out),
+			color var(--dur-fast, 140ms) var(--ease-out),
+			transform var(--dur-fast, 140ms) var(--ease-out);
 	}
 
-	.hero-nav-step:hover:not(:disabled) {
+	.action-nav-step:hover:not(:disabled) {
 		background: var(--surface-hover);
 		color: var(--text-primary);
 	}
 
-	.hero-nav-step:disabled {
+	.action-nav-step:active:not(:disabled) {
+		transform: scale(0.92);
+	}
+
+	.action-nav-step:disabled {
 		opacity: 0.3;
 		cursor: default;
 	}
 
-	.hero-nav-count {
-		padding: 0 6px;
+	.action-nav-count {
+		padding: 0 7px;
 		font-size: 11.5px;
 		font-weight: 600;
 		color: var(--text-secondary);
 		white-space: nowrap;
 	}
 
-	.hero-icon-pill,
-	.hero-util-pill {
-		height: 34px;
-		border-radius: var(--radius-pill);
-		border: 1px solid var(--border-subtle);
-		background: var(--bg-floating);
-		color: var(--text-secondary);
-		backdrop-filter: blur(16px);
-		-webkit-backdrop-filter: blur(16px);
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		gap: 7px;
-		font-size: 12.5px;
-		font-weight: 500;
-		white-space: nowrap;
-		cursor: pointer;
-		transition:
-			background 0.16s var(--ease-out),
-			color 0.16s var(--ease-out),
-			border-color 0.16s var(--ease-out);
+	@keyframes heartPop {
+		0% {
+			transform: scale(1);
+		}
+		45% {
+			transform: scale(1.24);
+		}
+		100% {
+			transform: scale(1);
+		}
 	}
 
-	.hero-icon-pill {
-		width: 34px;
-		padding: 0;
+	@keyframes tabIn {
+		from {
+			opacity: 0;
+			transform: translateY(8px);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
 	}
 
-	.hero-util-pill {
-		padding: 0 14px;
+	@keyframes menuIn {
+		from {
+			opacity: 0;
+			transform: translateY(-6px) scale(0.96);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
 	}
 
-	.hero-icon-pill:hover,
-	.hero-util-pill:hover {
-		background: var(--bg-surface-elevated);
-		border-color: var(--border-hover);
-		color: var(--text-primary);
+	@keyframes drawerIn {
+		from {
+			opacity: 0;
+			transform: translateY(-6px) scale(0.985);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
 	}
 
-	.hero-icon-pill.active,
-	.hero-util-pill.active {
-		background: var(--active-bg);
-		color: var(--active-text);
-		border-color: transparent;
-		font-weight: 600;
-	}
-
-	.hero-dropdown-wrap {
-		position: relative;
+	@keyframes toastIn {
+		from {
+			opacity: 0;
+			transform: translateY(14px) scale(0.96);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
 	}
 
 	/* ── Hero Discrete Metadata & Editable Collection Pills ── */
@@ -2245,6 +2339,8 @@
 		border-radius: var(--radius-pill);
 		background: var(--bg-floating-solid);
 		border: 1px solid var(--border-hover);
+		transform-origin: left center;
+		animation: menuIn var(--dur-fast, 160ms) var(--ease-out);
 	}
 
 	.tag-inline-input {
@@ -2404,8 +2500,8 @@
 	.kuro-fill {
 		height: 100%;
 		border-radius: inherit;
-		background: var(--text-primary);
-		transition: width 0.35s var(--ease-out);
+		background: var(--accent);
+		transition: width var(--dur-slow, 350ms) var(--ease-out);
 	}
 
 	.kuro-fill.is-gold {
@@ -2591,6 +2687,7 @@
 		border-radius: var(--radius-md);
 		background: var(--bg-floating-solid);
 		border: 1px solid var(--border-subtle);
+		animation: drawerIn var(--dur-med, 220ms) var(--ease-out);
 	}
 
 	.telemetry-editor.is-column {
@@ -2630,6 +2727,7 @@
 		color: var(--text-primary);
 		font-size: 12.5px;
 		outline: none;
+		transition: border-color var(--dur-fast, 140ms) var(--ease-out);
 	}
 
 	.telemetry-pt-inputs .telemetry-input {
@@ -2637,7 +2735,7 @@
 	}
 
 	.telemetry-input:focus {
-		border-color: var(--border-hover);
+		border-color: var(--accent-border, var(--border-hover));
 	}
 
 	.telemetry-unit {
@@ -2681,6 +2779,14 @@
 		flex-direction: column;
 		gap: 16px;
 		min-width: 0;
+	}
+
+	.view-panel {
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+		min-width: 0;
+		animation: tabIn var(--dur-med, 240ms) var(--ease-out);
 	}
 
 	.sets-strip {
@@ -2770,7 +2876,7 @@
 	}
 
 	.search-wrap:focus-within {
-		border-color: var(--border-hover);
+		border-color: var(--accent-border, var(--border-hover));
 	}
 
 	.search-input {
@@ -2831,6 +2937,14 @@
 		flex-direction: column;
 		gap: 2px;
 		z-index: 60;
+		transform-origin: top right;
+		animation: menuIn var(--dur-fast, 160ms) var(--ease-out);
+	}
+
+	.kuro-menu.is-left {
+		left: 0;
+		right: auto;
+		transform-origin: top left;
 	}
 
 	.kuro-menu-item {
@@ -2849,6 +2963,9 @@
 		text-align: left;
 		cursor: pointer;
 		white-space: nowrap;
+		transition:
+			background var(--dur-fast, 140ms) var(--ease-out),
+			color var(--dur-fast, 140ms) var(--ease-out);
 	}
 
 	.kuro-menu-item:hover {
@@ -2857,7 +2974,8 @@
 	}
 
 	.kuro-menu-item.active {
-		color: var(--text-primary);
+		background: var(--accent-soft, var(--surface-hover));
+		color: var(--accent);
 		font-weight: 600;
 	}
 
@@ -2893,11 +3011,15 @@
 		font-weight: 500;
 		cursor: pointer;
 		outline: none;
+		transition: border-color var(--dur-fast, 140ms) var(--ease-out);
 	}
 
-	.sort-select:hover,
-	.sort-select:focus {
+	.sort-select:hover {
 		border-color: var(--border-hover);
+	}
+
+	.sort-select:focus {
+		border-color: var(--accent-border, var(--border-hover));
 	}
 
 	.sort-select option {
@@ -3001,7 +3123,8 @@
 	.ach-set-bar-fill {
 		height: 100%;
 		border-radius: inherit;
-		background: var(--text-primary);
+		background: var(--accent);
+		transition: width var(--dur-slow, 350ms) var(--ease-out);
 	}
 
 	.ach-set-bar-fill.is-gold {
@@ -3031,6 +3154,9 @@
 		font-size: 12.5px;
 		font-weight: 600;
 		cursor: pointer;
+		transition:
+			background var(--dur-fast, 140ms) var(--ease-out),
+			border-color var(--dur-fast, 140ms) var(--ease-out);
 	}
 
 	.clear-filters-btn:hover {
@@ -3056,6 +3182,7 @@
 		box-shadow: var(--shadow-modal);
 		font-size: 12.5px;
 		font-weight: 600;
+		animation: toastIn var(--dur-med, 240ms) var(--ease-spring, var(--ease-out));
 	}
 
 	.export-toast svg:first-child {
@@ -3085,10 +3212,52 @@
 		cursor: pointer;
 		padding: 2px;
 		border-radius: 6px;
+		transition:
+			background var(--dur-fast, 140ms) var(--ease-out),
+			color var(--dur-fast, 140ms) var(--ease-out);
 	}
 
 	.export-toast-close:hover {
 		background: var(--surface-hover);
 		color: var(--text-primary);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.action-pill,
+		.action-nav-step,
+		.chevron-icon,
+		.meta-pill-remove,
+		.meta-pill-add,
+		.kuro-fill,
+		.counter-chip,
+		.card-icon-btn,
+		.telemetry-input,
+		.eye-pill,
+		.control-pill,
+		.search-wrap,
+		.kuro-menu-item,
+		.sort-select,
+		.order-btn,
+		.ach-set-bar-fill,
+		.clear-filters-btn,
+		.export-toast-close {
+			transition: none;
+		}
+
+		.action-pill:hover,
+		.action-pill:active,
+		.action-nav-step:active {
+			transform: none;
+		}
+
+		.action-pill.is-favorite.active svg,
+		.tag-inline-form,
+		.card-icon-btn.is-spinning svg,
+		.telemetry-editor,
+		.view-panel,
+		.kuro-menu,
+		.export-toast {
+			animation: none;
+		}
 	}
 </style>

@@ -595,6 +595,9 @@
 									alt={ach.name || ach.key}
 									class="ach-thumb"
 									class:is-locked={!ach.unlocked}
+									class:has-rarity-glow={pctVal !== null}
+									data-rarity={pctVal !== null ? rarityTier : undefined}
+									style:--rarity-color={pctVal !== null ? rarityColor : undefined}
 									loading="lazy"
 									decoding="async"
 									onerror={(e) => {
@@ -603,7 +606,14 @@
 									}}
 								/>
 							{:else}
-								<div class="ach-thumb ach-placeholder" aria-hidden="true">
+								<div
+									class="ach-thumb ach-placeholder"
+									class:is-locked={!ach.unlocked}
+									class:has-rarity-glow={pctVal !== null}
+									data-rarity={pctVal !== null ? rarityTier : undefined}
+									style:--rarity-color={pctVal !== null ? rarityColor : undefined}
+									aria-hidden="true"
+								>
 									<svg
 										width="16"
 										height="16"
@@ -792,6 +802,9 @@
 											{@const targetGame = event.game}
 											<div class="session-chips">
 												{#each event.unlockedAchievements as ach, idx (ach.key || `${ach.name}:${idx}`)}
+													{@const chipPct = parseRarityPct(ach.completionpercentage)}
+													{@const chipTier = getRarityTier7(ach.completionpercentage)}
+													{@const chipColor = getRarityCssVar(chipTier)}
 													<button
 														type="button"
 														class="session-ach-chip"
@@ -803,6 +816,9 @@
 																src={ach.icon || ach.icon_gray}
 																alt={ach.name || ach.key}
 																class="session-chip-icon"
+																class:has-rarity-glow={chipPct !== null}
+																data-rarity={chipPct !== null ? chipTier : undefined}
+																style:--rarity-color={chipPct !== null ? chipColor : undefined}
 																loading="lazy"
 																decoding="async"
 																onerror={(e) => {
@@ -858,6 +874,9 @@
 												src={event.achievement.icon}
 												alt={event.achievement.name}
 												class="ach-thumb"
+												class:has-rarity-glow={pctVal !== null}
+												data-rarity={pctVal !== null ? rarityTier : undefined}
+												style:--rarity-color={pctVal !== null ? rarityColor : undefined}
 												loading="lazy"
 												decoding="async"
 												onerror={(e) => {
@@ -866,7 +885,13 @@
 												}}
 											/>
 										{:else}
-											<div class="ach-thumb ach-placeholder" aria-hidden="true">
+											<div
+												class="ach-thumb ach-placeholder"
+												class:has-rarity-glow={pctVal !== null}
+												data-rarity={pctVal !== null ? rarityTier : undefined}
+												style:--rarity-color={pctVal !== null ? rarityColor : undefined}
+												aria-hidden="true"
+											>
 												<svg
 													width="16"
 													height="16"
@@ -1132,8 +1157,13 @@
 	}
 
 	.chart-col.is-today .chart-bar-fill {
-		background: var(--active-bg);
-		border-color: var(--active-bg);
+		background: var(--accent);
+		border-color: var(--accent);
+	}
+
+	.chart-col.has-playtime:hover .chart-bar-fill {
+		transform: translateY(-2px);
+		filter: brightness(1.08);
 	}
 
 	.chart-bar-stub {
@@ -1180,12 +1210,14 @@
 		border: 1px solid var(--border-subtle);
 		transition:
 			background 0.16s var(--ease-out),
-			border-color 0.16s var(--ease-out);
+			border-color 0.16s var(--ease-out),
+			transform 0.16s var(--ease-out);
 	}
 
 	.pinned-row:hover {
 		background: var(--bg-surface-elevated);
 		border-color: var(--border-hover);
+		transform: translateY(-1px);
 	}
 
 	.pinned-main {
@@ -1236,7 +1268,8 @@
 	.pin-progress-fill {
 		height: 100%;
 		border-radius: var(--radius-pill);
-		background: var(--active-bg);
+		background: var(--accent);
+		transition: width 0.3s var(--ease-out);
 	}
 
 	.pin-progress-txt {
@@ -1282,6 +1315,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 10px;
+		animation: groupIn 200ms var(--ease-out);
 	}
 
 	.day-header {
@@ -1389,10 +1423,103 @@
 		object-fit: cover;
 		background: var(--bg-surface-elevated);
 		flex-shrink: 0;
+		transition:
+			transform 0.18s var(--ease-out),
+			border-color 0.18s var(--ease-out),
+			box-shadow 0.18s var(--ease-out);
 	}
 
 	.ach-thumb.is-locked {
 		opacity: 0.72;
+	}
+
+	/* Unlocked rarity glow (full strength, soft on common, richer on epic/legendary/mythic) */
+	.ach-thumb.has-rarity-glow:not(.is-locked) {
+		border: 1px solid color-mix(in srgb, var(--rarity-color) 48%, transparent);
+		box-shadow:
+			0 0 11px color-mix(in srgb, var(--rarity-color) 32%, transparent),
+			0 0 4px color-mix(in srgb, var(--rarity-color) 22%, transparent);
+	}
+
+	.ach-thumb.has-rarity-glow:not(.is-locked)[data-rarity='common'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 26%, transparent);
+		box-shadow: 0 0 8px color-mix(in srgb, var(--rarity-color) 15%, transparent);
+	}
+
+	.ach-thumb.has-rarity-glow:not(.is-locked):is(
+			[data-rarity='epic'],
+			[data-rarity='legendary'],
+			[data-rarity='mythic']
+		) {
+		border-color: color-mix(in srgb, var(--rarity-color) 62%, transparent);
+		box-shadow:
+			0 0 13px color-mix(in srgb, var(--rarity-color) 40%, transparent),
+			0 0 5px color-mix(in srgb, var(--rarity-color) 26%, transparent);
+	}
+
+	/* Locked pinned rarity glow (~45% strength) */
+	.ach-thumb.is-locked.has-rarity-glow {
+		border: 1px solid color-mix(in srgb, var(--rarity-color) 24%, transparent);
+		box-shadow:
+			0 0 8px color-mix(in srgb, var(--rarity-color) 16%, transparent),
+			0 0 3px color-mix(in srgb, var(--rarity-color) 11%, transparent);
+	}
+
+	.ach-thumb.is-locked.has-rarity-glow[data-rarity='common'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 14%, transparent);
+		box-shadow: 0 0 6px color-mix(in srgb, var(--rarity-color) 9%, transparent);
+	}
+
+	.ach-thumb.is-locked.has-rarity-glow:is(
+			[data-rarity='epic'],
+			[data-rarity='legendary'],
+			[data-rarity='mythic']
+		) {
+		border-color: color-mix(in srgb, var(--rarity-color) 32%, transparent);
+		box-shadow:
+			0 0 10px color-mix(in srgb, var(--rarity-color) 21%, transparent),
+			0 0 4px color-mix(in srgb, var(--rarity-color) 14%, transparent);
+	}
+
+	.pinned-row:hover .ach-thumb.has-rarity-glow:not(.is-locked),
+	.event-row.is-clickable:hover .ach-thumb.has-rarity-glow:not(.is-locked) {
+		transform: scale(1.05);
+		border-color: color-mix(in srgb, var(--rarity-color) 68%, transparent);
+		box-shadow:
+			0 0 14px color-mix(in srgb, var(--rarity-color) 44%, transparent),
+			0 0 5px color-mix(in srgb, var(--rarity-color) 30%, transparent);
+	}
+
+	.pinned-row:hover .ach-thumb.has-rarity-glow:not(.is-locked)[data-rarity='common'],
+	.event-row.is-clickable:hover .ach-thumb.has-rarity-glow:not(.is-locked)[data-rarity='common'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 38%, transparent);
+		box-shadow: 0 0 10px color-mix(in srgb, var(--rarity-color) 22%, transparent);
+	}
+
+	.pinned-row:hover
+		.ach-thumb.has-rarity-glow:not(.is-locked):is(
+			[data-rarity='epic'],
+			[data-rarity='legendary'],
+			[data-rarity='mythic']
+		),
+	.event-row.is-clickable:hover
+		.ach-thumb.has-rarity-glow:not(.is-locked):is(
+			[data-rarity='epic'],
+			[data-rarity='legendary'],
+			[data-rarity='mythic']
+		) {
+		border-color: color-mix(in srgb, var(--rarity-color) 76%, transparent);
+		box-shadow:
+			0 0 16px color-mix(in srgb, var(--rarity-color) 52%, transparent),
+			0 0 6px color-mix(in srgb, var(--rarity-color) 34%, transparent);
+	}
+
+	.pinned-row:hover .ach-thumb.is-locked.has-rarity-glow {
+		transform: scale(1.04);
+		border-color: color-mix(in srgb, var(--rarity-color) 36%, transparent);
+		box-shadow:
+			0 0 10px color-mix(in srgb, var(--rarity-color) 23%, transparent),
+			0 0 4px color-mix(in srgb, var(--rarity-color) 16%, transparent);
 	}
 
 	.ach-placeholder {
@@ -1543,13 +1670,15 @@
 		transition:
 			background 0.16s var(--ease-out),
 			border-color 0.16s var(--ease-out),
-			color 0.16s var(--ease-out);
+			color 0.16s var(--ease-out),
+			transform 0.16s var(--ease-out);
 	}
 
 	.session-ach-chip:hover {
 		background: var(--bg-surface-elevated);
 		border-color: var(--border-hover);
 		color: var(--text-primary);
+		transform: translateY(-1px);
 	}
 
 	.session-chip-icon {
@@ -1558,6 +1687,33 @@
 		border-radius: 50%;
 		object-fit: cover;
 		flex-shrink: 0;
+		transition:
+			border-color 0.16s var(--ease-out),
+			box-shadow 0.16s var(--ease-out);
+	}
+
+	.session-chip-icon.has-rarity-glow {
+		border: 1px solid color-mix(in srgb, var(--rarity-color) 42%, transparent);
+		box-shadow: 0 0 6px color-mix(in srgb, var(--rarity-color) 26%, transparent);
+	}
+
+	.session-chip-icon.has-rarity-glow[data-rarity='common'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 22%, transparent);
+		box-shadow: 0 0 4px color-mix(in srgb, var(--rarity-color) 12%, transparent);
+	}
+
+	.session-chip-icon.has-rarity-glow:is(
+			[data-rarity='epic'],
+			[data-rarity='legendary'],
+			[data-rarity='mythic']
+		) {
+		border-color: color-mix(in srgb, var(--rarity-color) 56%, transparent);
+		box-shadow: 0 0 8px color-mix(in srgb, var(--rarity-color) 36%, transparent);
+	}
+
+	.session-ach-chip:hover .session-chip-icon.has-rarity-glow {
+		border-color: color-mix(in srgb, var(--rarity-color) 64%, transparent);
+		box-shadow: 0 0 9px color-mix(in srgb, var(--rarity-color) 40%, transparent);
 	}
 
 	.session-chip-name {
@@ -1610,6 +1766,23 @@
 		font-size: 13px;
 		color: var(--text-muted);
 		text-align: center;
+	}
+
+	@keyframes groupIn {
+		from {
+			opacity: 0;
+			transform: translateY(6px);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0);
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.day-group {
+			animation: none;
+		}
 	}
 
 	@media (max-width: 720px) {

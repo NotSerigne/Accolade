@@ -122,7 +122,7 @@
 	}
 
 	.cover-card.is-carousel {
-		width: 136px;
+		width: var(--carousel-card-width, 144px);
 		flex-shrink: 0;
 	}
 
@@ -135,20 +135,31 @@
 		background: var(--bg-surface);
 		box-shadow: 0 0 0 1px var(--border-subtle);
 		transition:
-			transform 0.24s var(--ease-out),
-			box-shadow 0.24s var(--ease-out);
+			transform var(--dur-med) var(--ease-out),
+			box-shadow var(--dur-med) var(--ease-out);
 	}
 
-	.cover-card:hover .cover-frame {
-		transform: translateY(-3px);
+	.cover-card:focus-visible {
+		outline: none;
+	}
+
+	.cover-card:hover .cover-frame,
+	.cover-card:focus-visible .cover-frame {
+		transform: translateY(-4px);
 		box-shadow:
-			0 0 0 1px rgba(255, 255, 255, 0.24),
+			0 0 0 1px var(--border-hover),
+			var(--shadow-cover);
+	}
+
+	.cover-card:focus-visible:not(.is-selected) .cover-frame {
+		box-shadow:
+			0 0 0 2px var(--accent-border),
 			var(--shadow-cover);
 	}
 
 	.cover-card.is-selected .cover-frame {
 		box-shadow:
-			0 0 0 2px #ffffff,
+			0 0 0 2px var(--accent),
 			var(--shadow-cover);
 	}
 
@@ -158,17 +169,16 @@
 			var(--shadow-cover);
 	}
 
-	:global([data-theme='light']) .cover-card.is-selected .cover-frame {
-		box-shadow:
-			0 0 0 2px #18181b,
-			var(--shadow-cover);
-	}
-
 	.cover-frame img {
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
 		display: block;
+		transition: transform var(--dur-slow) var(--ease-out);
+	}
+
+	.cover-card:hover .cover-frame img {
+		transform: scale(1.035);
 	}
 
 	.cover-fallback {
@@ -214,8 +224,8 @@
 
 	.cover-progress-fill {
 		height: 100%;
-		background: #ffffff;
-		transition: width 0.35s var(--ease-out);
+		background: var(--accent);
+		transition: width var(--dur-med) var(--ease-out);
 	}
 
 	.cover-progress-fill.is-gold {
@@ -249,5 +259,20 @@
 
 	.cover-sub.is-gold {
 		color: var(--gold-bright);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.cover-card,
+		.cover-frame,
+		.cover-frame img,
+		.cover-progress-fill {
+			transition: none;
+		}
+
+		.cover-card:hover .cover-frame,
+		.cover-card:focus-visible .cover-frame,
+		.cover-card:hover .cover-frame img {
+			transform: none;
+		}
 	}
 </style>

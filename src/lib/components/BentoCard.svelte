@@ -52,6 +52,11 @@
 		display: flex;
 		flex-direction: column;
 		min-width: 0;
+		transition: border-color var(--dur-fast) var(--ease-out);
+	}
+
+	.bento-card:hover {
+		border-color: var(--border-hover);
 	}
 
 	.pad-sm {

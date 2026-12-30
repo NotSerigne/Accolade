@@ -5,7 +5,7 @@
 	import TopBar from '$lib/components/TopBar.svelte';
 	import CommandPalette from '$lib/components/CommandPalette.svelte';
 	import UpdateNotice from '$lib/UpdateNotice.svelte';
-	import { loadSettings, settings } from '$lib/stores/settings.js';
+	import { applyTheme, loadSettings, settings } from '$lib/stores/settings.js';
 	import { settingsOpen, watcherActive } from '$lib/stores/ui.js';
 	import {
 		loadGames,
@@ -26,6 +26,14 @@
 
 	let { children } = $props();
 	let isSetupRoute = $derived(page.url.pathname.startsWith('/setup'));
+	let contentSlotEl = $state<HTMLDivElement | null>(null);
+
+	$effect(() => {
+		void page.url.pathname;
+		if (contentSlotEl) {
+			contentSlotEl.scrollTop = 0;
+		}
+	});
 
 	function hasEmptyApiKeys(): boolean {
 		const s = get(settings);
@@ -35,10 +43,7 @@
 	onMount(() => {
 		const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 		if (!isTauri) {
-			document.documentElement.setAttribute(
-				'data-theme',
-				get(settings).theme === 'light' ? 'light' : 'dark'
-			);
+			applyTheme(get(settings));
 			return;
 		}
 
@@ -47,9 +52,7 @@
 		const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
 		const onThemeMediaChange = () => {
 			if (get(settings).theme === 'system') {
-				const resolved = mediaQuery.matches ? 'dark' : 'light';
-				document.documentElement.setAttribute('data-theme', resolved);
-				document.documentElement.style.colorScheme = resolved;
+				applyTheme(get(settings));
 			}
 		};
 		mediaQuery.addEventListener('change', onThemeMediaChange);
@@ -145,8 +148,12 @@
 		<TopBar />
 		<CommandPalette />
 	{/if}
-	<div class="content-slot">
-		{@render children()}
+	<div class="content-slot" bind:this={contentSlotEl}>
+		{#key page.url.pathname}
+			<div class="route-transition">
+				{@render children()}
+			</div>
+		{/key}
 	</div>
 </div>
 
@@ -183,6 +190,23 @@
 		overflow-x: hidden;
 		display: flex;
 		flex-direction: column;
+		scrollbar-width: none;
+		-ms-overflow-style: none;
+	}
+
+	.content-slot::-webkit-scrollbar {
+		display: none;
+		width: 0;
+		height: 0;
+	}
+
+	.route-transition {
+		width: 100%;
+		display: flex;
+		flex-direction: column;
+		flex: 1 0 auto;
+		min-width: 0;
+		animation: route-enter var(--dur-med) var(--ease-out) backwards;
 	}
 
 	.settings-overlay {
@@ -196,7 +220,7 @@
 		justify-content: center;
 		padding: 24px;
 		z-index: 1000;
-		animation: settings-fade-in 0.2s var(--ease-out) both;
+		animation: settings-fade-in 0.2s var(--ease-out) backwards;
 	}
 
 	.settings-backdrop {
@@ -219,11 +243,22 @@
 		overflow: hidden;
 		box-shadow: var(--shadow-modal);
 		z-index: 1;
-		animation: settings-spring-in 0.28s var(--ease-out) both;
+		animation: settings-spring-in 0.28s var(--ease-spring) backwards;
 	}
 
 	:global([data-theme='light']) .settings-modal {
 		border-color: var(--border-hover);
+	}
+
+	@keyframes route-enter {
+		from {
+			opacity: 0;
+			transform: translateY(10px);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
 	}
 
 	@keyframes settings-fade-in {
@@ -242,7 +277,15 @@
 		}
 		to {
 			opacity: 1;
-			transform: scale(1) translateY(0);
+			transform: none;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.route-transition,
+		.settings-overlay,
+		.settings-modal {
+			animation: none;
 		}
 	}
 </style>

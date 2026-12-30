@@ -451,8 +451,10 @@
 		white-space: nowrap;
 		cursor: pointer;
 		transition:
-			background 0.16s var(--ease-out),
-			color 0.16s var(--ease-out);
+			background var(--dur-fast) var(--ease-out),
+			color var(--dur-fast) var(--ease-out),
+			transform var(--dur-fast) var(--ease-out),
+			box-shadow var(--dur-fast) var(--ease-out);
 	}
 
 	.nav-tab:hover:not(.active) {
@@ -464,6 +466,7 @@
 		background: var(--active-bg);
 		color: var(--active-text);
 		font-weight: 600;
+		box-shadow: 0 2px 10px var(--accent-glow);
 	}
 
 	.right-controls {
@@ -488,9 +491,10 @@
 		justify-content: center;
 		cursor: pointer;
 		transition:
-			color 0.16s var(--ease-out),
-			background 0.16s var(--ease-out),
-			border-color 0.16s var(--ease-out);
+			color var(--dur-fast) var(--ease-out),
+			background var(--dur-fast) var(--ease-out),
+			border-color var(--dur-fast) var(--ease-out),
+			transform var(--dur-fast) var(--ease-out);
 	}
 
 	.circle-btn:hover:not(:disabled),
@@ -498,6 +502,18 @@
 		color: var(--text-primary);
 		border-color: var(--border-hover);
 		background: var(--bg-surface-elevated);
+	}
+
+	.circle-btn:hover:not(:disabled) {
+		transform: translateY(-1px);
+	}
+
+	.sync-icon {
+		transition: transform var(--dur-med) var(--ease-out);
+	}
+
+	.circle-btn:hover:not(:disabled):not(.is-syncing) .sync-icon {
+		transform: rotate(35deg);
 	}
 
 	.circle-btn.is-syncing .sync-icon {
@@ -530,6 +546,21 @@
 
 	.watcher-pip.active {
 		background: var(--status-ok);
+		animation: pip-pulse 2.4s ease-in-out infinite;
+	}
+
+	@keyframes pip-pulse {
+		0%,
+		100% {
+			box-shadow:
+				0 0 0 2px var(--bg-floating-solid),
+				0 0 0 0 color-mix(in srgb, var(--status-ok) 45%, transparent);
+		}
+		50% {
+			box-shadow:
+				0 0 0 2px var(--bg-floating-solid),
+				0 0 0 4px transparent;
+		}
 	}
 
 	.avatar-wrap {
@@ -569,6 +600,19 @@
 		flex-direction: column;
 		gap: 14px;
 		z-index: 250;
+		transform-origin: top right;
+		animation: popover-in 200ms var(--ease-spring) backwards;
+	}
+
+	@keyframes popover-in {
+		from {
+			opacity: 0;
+			transform: scale(0.96) translateY(-8px);
+		}
+		to {
+			opacity: 1;
+			transform: scale(1) translateY(0);
+		}
 	}
 
 	.popover-head {
@@ -642,7 +686,8 @@
 	.xp-fill {
 		height: 100%;
 		border-radius: var(--radius-pill);
-		background: var(--text-primary);
+		background: var(--accent);
+		transition: width var(--dur-slow) var(--ease-out);
 	}
 
 	.xp-meta {
@@ -699,6 +744,14 @@
 		font-size: 12px;
 		font-weight: 600;
 		cursor: pointer;
+		transition:
+			background var(--dur-fast) var(--ease-out),
+			border-color var(--dur-fast) var(--ease-out);
+	}
+
+	.popover-running:hover:not(:disabled) {
+		background: var(--bg-surface-elevated);
+		border-color: var(--border-hover);
 	}
 
 	.running-dot {
@@ -754,11 +807,14 @@
 		font-size: 12px;
 		font-weight: 600;
 		cursor: pointer;
-		transition: opacity 0.16s var(--ease-out);
+		transition:
+			opacity var(--dur-fast) var(--ease-out),
+			transform var(--dur-fast) var(--ease-out);
 	}
 
 	.settings-cta:hover {
 		opacity: 0.9;
+		transform: translateY(-1px);
 	}
 
 	.window-controls {
@@ -786,8 +842,8 @@
 		justify-content: center;
 		cursor: pointer;
 		transition:
-			background 0.14s var(--ease-out),
-			color 0.14s var(--ease-out);
+			background var(--dur-fast) var(--ease-out),
+			color var(--dur-fast) var(--ease-out);
 	}
 
 	.win-btn:hover {
@@ -811,6 +867,20 @@
 		}
 		.window-controls {
 			display: none;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.watcher-pip.active,
+		.profile-popover,
+		.circle-btn.is-syncing .sync-icon {
+			animation: none;
+		}
+
+		.circle-btn:hover:not(:disabled),
+		.circle-btn:hover:not(:disabled):not(.is-syncing) .sync-icon,
+		.settings-cta:hover {
+			transform: none;
 		}
 	}
 </style>

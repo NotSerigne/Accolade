@@ -536,14 +536,14 @@
 	{@const achIndex = getAchIndex(selectedScreenshot.game_id, selectedScreenshot.achievement_key)}
 	{@const progress = getGameProgress(selectedScreenshot.game_id)}
 	{@const isCompleted = progress.total > 0 && progress.unlocked >= progress.total}
-	{@const rarityColor = ach ? getRarityCssVar(resolveRarityTier(ach)) : null}
+	{@const rarityTier = ach ? resolveRarityTier(ach) : null}
+	{@const rarityColor = rarityTier ? getRarityCssVar(rarityTier) : null}
 
 	<div
 		class="lightbox"
 		role="dialog"
 		aria-modal="true"
 		aria-label={selectedScreenshot.filename}
-		in:fade={{ duration: 150 }}
 		out:fade={{ duration: 130 }}
 	>
 		<button
@@ -554,17 +554,19 @@
 		></button>
 
 		<div class="lightbox-stage">
-			<img
-				class="lightbox-img"
-				src={safeFileSrc(selectedScreenshot.path)}
-				alt={selectedScreenshot.filename}
-				decoding="async"
-			/>
+			{#key selectedScreenshot.path}
+				<img
+					class="lightbox-img"
+					src={safeFileSrc(selectedScreenshot.path)}
+					alt={selectedScreenshot.filename}
+					decoding="async"
+				/>
+			{/key}
 		</div>
 
 		<div class="lightbox-bar-wrap">
 			{#if shareToast}
-				<div class="share-toast" role="status" aria-live="polite" in:fade={{ duration: 140 }}>
+				<div class="share-toast" role="status" aria-live="polite" out:fade={{ duration: 140 }}>
 					{shareToast}
 				</div>
 			{/if}
@@ -631,6 +633,9 @@
 								{#if ach.icon && !brokenAchIcon}
 									<img
 										class="meta-icon"
+										class:has-rarity-glow={Boolean(rarityColor)}
+										data-rarity={rarityTier}
+										style:--rarity-color={rarityColor}
 										src={ach.icon}
 										alt={ach.name || $i18n.t('screenshots.achievementIconAlt')}
 										onerror={() => (brokenAchIcon = true)}
@@ -638,11 +643,20 @@
 								{:else if game?.steamgrid_icon_url || game?.game_icon}
 									<img
 										class="meta-icon"
+										class:has-rarity-glow={Boolean(rarityColor)}
+										data-rarity={rarityTier}
+										style:--rarity-color={rarityColor}
 										src={game.steamgrid_icon_url || game.game_icon}
 										alt={game?.name || $i18n.t('screenshots.gameIconAlt')}
 									/>
 								{:else}
-									<div class="meta-icon meta-icon-fallback" aria-hidden="true">
+									<div
+										class="meta-icon meta-icon-fallback"
+										class:has-rarity-glow={Boolean(rarityColor)}
+										data-rarity={rarityTier}
+										style:--rarity-color={rarityColor}
+										aria-hidden="true"
+									>
 										<svg
 											width="14"
 											height="14"
@@ -878,15 +892,21 @@
 		cursor: pointer;
 		white-space: nowrap;
 		transition:
-			background 0.16s var(--ease-out),
-			border-color 0.16s var(--ease-out),
-			color 0.16s var(--ease-out);
+			background var(--dur-fast) var(--ease-out),
+			border-color var(--dur-fast) var(--ease-out),
+			color var(--dur-fast) var(--ease-out),
+			transform var(--dur-fast) var(--ease-out);
 	}
 
 	.folder-btn:hover {
 		background: var(--bg-surface-elevated);
 		border-color: var(--border-hover);
 		color: var(--text-primary);
+		transform: translateY(-1px);
+	}
+
+	.folder-btn:active {
+		transform: translateY(0) scale(0.98);
 	}
 
 	/* ── Loading & Empty States ── */
@@ -906,7 +926,7 @@
 		width: 32px;
 		height: 32px;
 		border: 2px solid var(--border-subtle);
-		border-top-color: var(--text-primary);
+		border-top-color: var(--accent);
 		border-radius: 50%;
 		animation: spin 0.8s linear infinite;
 	}
@@ -973,13 +993,19 @@
 		font-weight: 600;
 		cursor: pointer;
 		transition:
-			background 0.16s var(--ease-out),
-			border-color 0.16s var(--ease-out);
+			background var(--dur-fast) var(--ease-out),
+			border-color var(--dur-fast) var(--ease-out),
+			transform var(--dur-fast) var(--ease-out);
 	}
 
 	.reset-btn:hover {
 		background: var(--bg-surface-elevated);
 		border-color: var(--border-hover);
+		transform: translateY(-1px);
+	}
+
+	.reset-btn:active {
+		transform: translateY(0) scale(0.98);
 	}
 
 	/* ── Clean 16:9 Pure Image Gallery ── */
@@ -1003,17 +1029,18 @@
 		border: 1px solid var(--border-subtle);
 		cursor: pointer;
 		transition:
-			border-color 0.2s var(--ease-out),
-			transform 0.22s var(--ease-out);
+			border-color var(--dur-med) var(--ease-out),
+			box-shadow var(--dur-med) var(--ease-out),
+			transform var(--dur-fast) var(--ease-out);
 	}
 
 	.thumb-card:hover {
-		border-color: var(--border-hover);
-		transform: scale(1.02);
+		border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+		box-shadow: var(--shadow-cover);
 	}
 
 	.thumb-card:active {
-		transform: scale(0.99);
+		transform: scale(0.985);
 	}
 
 	.thumb-card img {
@@ -1021,9 +1048,58 @@
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
+		transition: transform var(--dur-slow) var(--ease-out);
+		will-change: transform;
+	}
+
+	.thumb-card:hover img,
+	.thumb-card:focus-visible img {
+		transform: scale(1.04);
 	}
 
 	/* ── Minimalist Lightbox ── */
+	@keyframes fadeIn {
+		from {
+			opacity: 0;
+		}
+		to {
+			opacity: 1;
+		}
+	}
+
+	@keyframes lightboxZoomIn {
+		from {
+			opacity: 0;
+			transform: scale(0.96);
+		}
+		to {
+			opacity: 1;
+			transform: scale(1);
+		}
+	}
+
+	@keyframes barSlideUp {
+		from {
+			opacity: 0;
+			transform: translateY(16px);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0);
+		}
+	}
+
+	@keyframes toastPopIn {
+		from {
+			opacity: 0;
+			transform: translateY(8px) scale(0.94);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0) scale(1);
+		}
+	}
+
 	.lightbox {
 		position: fixed;
 		inset: 0;
@@ -1036,6 +1112,7 @@
 		background: rgba(10, 10, 10, 0.86);
 		backdrop-filter: blur(22px);
 		-webkit-backdrop-filter: blur(22px);
+		animation: fadeIn var(--dur-fast) var(--ease-out);
 	}
 
 	.lightbox-backdrop {
@@ -1071,6 +1148,7 @@
 		border: 1px solid var(--border-subtle);
 		background: var(--bg-floating-solid);
 		pointer-events: auto;
+		animation: lightboxZoomIn var(--dur-med) var(--ease-out) both;
 	}
 
 	.lightbox-bar-wrap {
@@ -1097,6 +1175,7 @@
 		font-weight: 600;
 		box-shadow: var(--shadow-floating);
 		pointer-events: auto;
+		animation: toastPopIn var(--dur-med) var(--ease-spring);
 	}
 
 	.lightbox-bar {
@@ -1110,6 +1189,7 @@
 		border: 1px solid var(--border-subtle);
 		box-shadow: var(--shadow-modal);
 		pointer-events: auto;
+		animation: barSlideUp var(--dur-med) var(--ease-out) both;
 	}
 
 	.bar-nav {
@@ -1155,6 +1235,54 @@
 		background: var(--bg-surface-elevated);
 		border: 1px solid var(--border-subtle);
 		flex-shrink: 0;
+		transition:
+			transform var(--dur-fast) var(--ease-spring),
+			border-color var(--dur-fast) var(--ease-out),
+			box-shadow var(--dur-med) var(--ease-out);
+	}
+
+	.meta-icon.has-rarity-glow {
+		border-color: color-mix(in srgb, var(--rarity-color) 48%, transparent);
+		box-shadow:
+			0 0 12px color-mix(in srgb, var(--rarity-color) 34%, transparent),
+			0 0 4px color-mix(in srgb, var(--rarity-color) 24%, transparent);
+	}
+
+	.meta-icon.has-rarity-glow[data-rarity='common'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 26%, transparent);
+		box-shadow:
+			0 0 10px color-mix(in srgb, var(--rarity-color) 16%, transparent),
+			0 0 3px color-mix(in srgb, var(--rarity-color) 12%, transparent);
+	}
+
+	.meta-icon.has-rarity-glow[data-rarity='epic'],
+	.meta-icon.has-rarity-glow[data-rarity='legendary'],
+	.meta-icon.has-rarity-glow[data-rarity='mythic'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 62%, transparent);
+		box-shadow:
+			0 0 14px color-mix(in srgb, var(--rarity-color) 42%, transparent),
+			0 0 5px color-mix(in srgb, var(--rarity-color) 28%, transparent);
+	}
+
+	.meta-thumb-wrap:hover .meta-icon.has-rarity-glow {
+		transform: scale(1.05);
+		box-shadow:
+			0 0 16px color-mix(in srgb, var(--rarity-color) 46%, transparent),
+			0 0 6px color-mix(in srgb, var(--rarity-color) 32%, transparent);
+	}
+
+	.meta-thumb-wrap:hover .meta-icon.has-rarity-glow[data-rarity='common'] {
+		box-shadow:
+			0 0 12px color-mix(in srgb, var(--rarity-color) 24%, transparent),
+			0 0 4px color-mix(in srgb, var(--rarity-color) 16%, transparent);
+	}
+
+	.meta-thumb-wrap:hover .meta-icon.has-rarity-glow[data-rarity='epic'],
+	.meta-thumb-wrap:hover .meta-icon.has-rarity-glow[data-rarity='legendary'],
+	.meta-thumb-wrap:hover .meta-icon.has-rarity-glow[data-rarity='mythic'] {
+		box-shadow:
+			0 0 18px color-mix(in srgb, var(--rarity-color) 54%, transparent),
+			0 0 7px color-mix(in srgb, var(--rarity-color) 38%, transparent);
 	}
 
 	.meta-icon-fallback {
@@ -1272,11 +1400,20 @@
 		font-weight: 600;
 		cursor: pointer;
 		white-space: nowrap;
-		transition: opacity 0.16s var(--ease-out);
+		transition:
+			opacity var(--dur-fast) var(--ease-out),
+			transform var(--dur-fast) var(--ease-spring),
+			box-shadow var(--dur-fast) var(--ease-out);
 	}
 
 	.cta-btn:hover {
-		opacity: 0.9;
+		opacity: 0.92;
+		transform: translateY(-1px);
+		box-shadow: 0 6px 18px var(--accent-glow);
+	}
+
+	.cta-btn:active {
+		transform: translateY(0) scale(0.98);
 	}
 
 	.icon-btn {
@@ -1292,15 +1429,21 @@
 		cursor: pointer;
 		flex-shrink: 0;
 		transition:
-			background 0.16s var(--ease-out),
-			border-color 0.16s var(--ease-out),
-			color 0.16s var(--ease-out);
+			background var(--dur-fast) var(--ease-out),
+			border-color var(--dur-fast) var(--ease-out),
+			color var(--dur-fast) var(--ease-out),
+			transform var(--dur-fast) var(--ease-out);
 	}
 
 	.icon-btn:hover:not(:disabled) {
 		background: var(--surface-hover);
 		border-color: var(--border-hover);
 		color: var(--text-primary);
+		transform: translateY(-1px);
+	}
+
+	.icon-btn:active:not(:disabled) {
+		transform: scale(0.95);
 	}
 
 	.icon-btn:disabled {
@@ -1331,6 +1474,36 @@
 
 		.bar-actions {
 			margin-left: auto;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.spinner,
+		.lightbox,
+		.lightbox-img,
+		.lightbox-bar,
+		.share-toast {
+			animation: none;
+		}
+
+		.folder-btn,
+		.reset-btn,
+		.thumb-card,
+		.thumb-card img,
+		.meta-icon,
+		.cta-btn,
+		.icon-btn {
+			transition: none;
+		}
+
+		.folder-btn:hover,
+		.reset-btn:hover,
+		.thumb-card:hover img,
+		.thumb-card:focus-visible img,
+		.meta-thumb-wrap:hover .meta-icon.has-rarity-glow,
+		.cta-btn:hover,
+		.icon-btn:hover:not(:disabled) {
+			transform: none;
 		}
 	}
 </style>

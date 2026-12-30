@@ -195,7 +195,12 @@
 
 {#if variant === 'compact'}
 	<button type="button" class="ach-compact" {onclick} use:attachTracker>
-		<div class="compact-icon">
+		<div
+			class="compact-icon"
+			class:has-rarity-glow={hasRarityPct}
+			data-rarity={hasRarityPct ? rarityTier : undefined}
+			style:--rarity-color={hasRarityPct ? rarityColor : undefined}
+		>
 			{#if displayIcon && !iconFailed}
 				<img
 					src={displayIcon}
@@ -252,7 +257,12 @@
 		use:attachTracker
 	>
 		<div class="ach-card-main">
-			<div class="card-icon">
+			<div
+				class="card-icon"
+				class:has-rarity-glow={!isMasked && hasRarityPct}
+				data-rarity={!isMasked && hasRarityPct ? rarityTier : undefined}
+				style:--rarity-color={!isMasked && hasRarityPct ? rarityColor : undefined}
+			>
 				{#if isMasked}
 					<svg
 						width="17"
@@ -664,7 +674,9 @@
 		text-align: left;
 		cursor: pointer;
 		color: inherit;
-		transition: background 0.16s var(--ease-out);
+		transition:
+			background var(--dur-fast, 160ms) var(--ease-out),
+			transform var(--dur-fast, 160ms) var(--ease-out);
 	}
 
 	.ach-compact:hover {
@@ -677,11 +689,16 @@
 		border-radius: 8px;
 		overflow: hidden;
 		background: var(--bg-surface-elevated);
+		border: 1px solid transparent;
 		color: var(--text-muted);
 		flex-shrink: 0;
 		display: flex;
 		align-items: center;
 		justify-content: center;
+		transition:
+			transform var(--dur-fast, 160ms) var(--ease-out),
+			box-shadow var(--dur-med, 220ms) var(--ease-out),
+			border-color var(--dur-med, 220ms) var(--ease-out);
 	}
 
 	.compact-icon img {
@@ -728,8 +745,9 @@
 		gap: 12px;
 		min-width: 0;
 		transition:
-			background 0.16s var(--ease-out),
-			border-color 0.16s var(--ease-out);
+			background var(--dur-fast, 160ms) var(--ease-out),
+			border-color var(--dur-fast, 160ms) var(--ease-out),
+			transform var(--dur-fast, 160ms) var(--ease-out);
 	}
 
 	.ach-card:not(.menu-open):not(.actions-active) {
@@ -744,10 +762,15 @@
 	.ach-card:hover {
 		background: var(--bg-surface-elevated);
 		border-color: var(--border-hover);
+		transform: translateY(-1px);
+	}
+
+	.ach-card.menu-open:hover {
+		transform: none;
 	}
 
 	.ach-card.highlighted {
-		border-color: rgba(255, 255, 255, 0.32);
+		border-color: var(--accent-border, rgba(255, 255, 255, 0.32));
 	}
 
 	.ach-card.jump-flash {
@@ -756,12 +779,34 @@
 
 	@keyframes kuroFlash {
 		0% {
-			background: rgba(255, 255, 255, 0.14);
-			border-color: rgba(255, 255, 255, 0.48);
+			background: var(--accent-soft, rgba(255, 255, 255, 0.14));
+			border-color: var(--accent-border, rgba(255, 255, 255, 0.48));
 		}
 		100% {
 			background: var(--bg-surface);
 			border-color: var(--border-subtle);
+		}
+	}
+
+	@keyframes menuIn {
+		from {
+			opacity: 0;
+			transform: translateY(-6px) scale(0.96);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
+	}
+
+	@keyframes drawerIn {
+		from {
+			opacity: 0;
+			transform: translateY(-6px) scale(0.985);
+		}
+		to {
+			opacity: 1;
+			transform: none;
 		}
 	}
 
@@ -778,11 +823,16 @@
 		border-radius: 10px;
 		overflow: hidden;
 		background: var(--bg-floating-solid);
+		border: 1px solid transparent;
 		color: var(--text-muted);
 		flex-shrink: 0;
 		display: flex;
 		align-items: center;
 		justify-content: center;
+		transition:
+			transform var(--dur-fast, 160ms) var(--ease-out),
+			box-shadow var(--dur-med, 220ms) var(--ease-out),
+			border-color var(--dur-med, 220ms) var(--ease-out);
 	}
 
 	.card-icon img {
@@ -799,6 +849,106 @@
 
 	.ach-card.is-archived:not(.is-unlocked) .card-icon {
 		opacity: 0.55;
+	}
+
+	/* ── Light, Visible Rarity Glow ── */
+	.card-icon.has-rarity-glow,
+	.compact-icon.has-rarity-glow {
+		border: 1px solid color-mix(in srgb, var(--rarity-color) 48%, transparent);
+		box-shadow:
+			0 0 12px color-mix(in srgb, var(--rarity-color) 34%, transparent),
+			0 0 4px color-mix(in srgb, var(--rarity-color) 24%, transparent);
+	}
+
+	.card-icon.has-rarity-glow[data-rarity='common'],
+	.compact-icon.has-rarity-glow[data-rarity='common'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 26%, transparent);
+		box-shadow: 0 0 10px color-mix(in srgb, var(--rarity-color) 16%, transparent);
+	}
+
+	.card-icon.has-rarity-glow[data-rarity='epic'],
+	.card-icon.has-rarity-glow[data-rarity='legendary'],
+	.card-icon.has-rarity-glow[data-rarity='mythic'],
+	.compact-icon.has-rarity-glow[data-rarity='epic'],
+	.compact-icon.has-rarity-glow[data-rarity='legendary'],
+	.compact-icon.has-rarity-glow[data-rarity='mythic'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 62%, transparent);
+		box-shadow:
+			0 0 15px color-mix(in srgb, var(--rarity-color) 42%, transparent),
+			0 0 5px color-mix(in srgb, var(--rarity-color) 28%, transparent);
+	}
+
+	.ach-card.is-locked .card-icon.has-rarity-glow {
+		border-color: color-mix(in srgb, var(--rarity-color) 22%, transparent);
+		box-shadow:
+			0 0 10px color-mix(in srgb, var(--rarity-color) 15%, transparent),
+			0 0 3px color-mix(in srgb, var(--rarity-color) 11%, transparent);
+	}
+
+	.ach-card.is-locked .card-icon.has-rarity-glow[data-rarity='common'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 12%, transparent);
+		box-shadow: 0 0 8px color-mix(in srgb, var(--rarity-color) 7%, transparent);
+	}
+
+	.ach-card.is-locked .card-icon.has-rarity-glow[data-rarity='epic'],
+	.ach-card.is-locked .card-icon.has-rarity-glow[data-rarity='legendary'],
+	.ach-card.is-locked .card-icon.has-rarity-glow[data-rarity='mythic'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 28%, transparent);
+		box-shadow:
+			0 0 12px color-mix(in srgb, var(--rarity-color) 19%, transparent),
+			0 0 4px color-mix(in srgb, var(--rarity-color) 13%, transparent);
+	}
+
+	.ach-card:hover .card-icon,
+	.ach-compact:hover .compact-icon {
+		transform: scale(1.04);
+	}
+
+	.ach-card:hover .card-icon.has-rarity-glow,
+	.ach-compact:hover .compact-icon.has-rarity-glow {
+		border-color: color-mix(in srgb, var(--rarity-color) 64%, transparent);
+		box-shadow:
+			0 0 16px color-mix(in srgb, var(--rarity-color) 44%, transparent),
+			0 0 6px color-mix(in srgb, var(--rarity-color) 32%, transparent);
+	}
+
+	.ach-card:hover .card-icon.has-rarity-glow[data-rarity='common'],
+	.ach-compact:hover .compact-icon.has-rarity-glow[data-rarity='common'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 36%, transparent);
+		box-shadow: 0 0 12px color-mix(in srgb, var(--rarity-color) 24%, transparent);
+	}
+
+	.ach-card:hover .card-icon.has-rarity-glow[data-rarity='epic'],
+	.ach-card:hover .card-icon.has-rarity-glow[data-rarity='legendary'],
+	.ach-card:hover .card-icon.has-rarity-glow[data-rarity='mythic'],
+	.ach-compact:hover .compact-icon.has-rarity-glow[data-rarity='epic'],
+	.ach-compact:hover .compact-icon.has-rarity-glow[data-rarity='legendary'],
+	.ach-compact:hover .compact-icon.has-rarity-glow[data-rarity='mythic'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 76%, transparent);
+		box-shadow:
+			0 0 20px color-mix(in srgb, var(--rarity-color) 52%, transparent),
+			0 0 7px color-mix(in srgb, var(--rarity-color) 36%, transparent);
+	}
+
+	.ach-card.is-locked:hover .card-icon.has-rarity-glow {
+		border-color: color-mix(in srgb, var(--rarity-color) 36%, transparent);
+		box-shadow:
+			0 0 12px color-mix(in srgb, var(--rarity-color) 24%, transparent),
+			0 0 4px color-mix(in srgb, var(--rarity-color) 16%, transparent);
+	}
+
+	.ach-card.is-locked:hover .card-icon.has-rarity-glow[data-rarity='common'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 20%, transparent);
+		box-shadow: 0 0 10px color-mix(in srgb, var(--rarity-color) 12%, transparent);
+	}
+
+	.ach-card.is-locked:hover .card-icon.has-rarity-glow[data-rarity='epic'],
+	.ach-card.is-locked:hover .card-icon.has-rarity-glow[data-rarity='legendary'],
+	.ach-card.is-locked:hover .card-icon.has-rarity-glow[data-rarity='mythic'] {
+		border-color: color-mix(in srgb, var(--rarity-color) 44%, transparent);
+		box-shadow:
+			0 0 15px color-mix(in srgb, var(--rarity-color) 30%, transparent),
+			0 0 5px color-mix(in srgb, var(--rarity-color) 20%, transparent);
 	}
 
 	.card-body {
@@ -834,7 +984,7 @@
 	}
 
 	.pin-mark {
-		color: var(--text-primary);
+		color: var(--accent);
 		display: inline-flex;
 		flex-shrink: 0;
 	}
@@ -890,7 +1040,8 @@
 	.card-progress-fill {
 		height: 100%;
 		border-radius: var(--radius-pill);
-		background: var(--text-primary);
+		background: var(--accent);
+		transition: width var(--dur-slow, 350ms) var(--ease-out);
 	}
 
 	.card-progress-val {
@@ -910,6 +1061,14 @@
 		width: fit-content;
 		max-width: 100%;
 		cursor: pointer;
+		transition:
+			background var(--dur-fast, 140ms) var(--ease-out),
+			color var(--dur-fast, 140ms) var(--ease-out);
+	}
+
+	.card-note:hover {
+		background: var(--surface-hover);
+		color: var(--text-primary);
 	}
 
 	.card-right {
@@ -951,7 +1110,7 @@
 		opacity: 0;
 		pointer-events: none;
 		margin-left: 2px;
-		transition: opacity 0.14s var(--ease-out);
+		transition: opacity var(--dur-fast, 140ms) var(--ease-out);
 	}
 
 	.ach-card:hover .card-actions,
@@ -973,14 +1132,19 @@
 		justify-content: center;
 		cursor: pointer;
 		transition:
-			background 0.14s var(--ease-out),
-			color 0.14s var(--ease-out);
+			background var(--dur-fast, 140ms) var(--ease-out),
+			color var(--dur-fast, 140ms) var(--ease-out),
+			transform var(--dur-fast, 140ms) var(--ease-out);
 	}
 
-	.icon-btn:hover,
-	.icon-btn.is-active {
+	.icon-btn:hover {
 		background: var(--bg-floating-solid);
 		color: var(--text-primary);
+	}
+
+	.icon-btn.is-active {
+		background: var(--accent-soft, var(--bg-floating-solid));
+		color: var(--accent);
 	}
 
 	.row-menu {
@@ -997,6 +1161,8 @@
 		gap: 2px;
 		box-shadow: var(--shadow-modal);
 		z-index: 60;
+		transform-origin: top right;
+		animation: menuIn var(--dur-fast, 160ms) var(--ease-out);
 	}
 
 	.row-menu-item {
@@ -1014,6 +1180,9 @@
 		gap: 8px;
 		text-align: left;
 		cursor: pointer;
+		transition:
+			background var(--dur-fast, 140ms) var(--ease-out),
+			color var(--dur-fast, 140ms) var(--ease-out);
 	}
 
 	.row-menu-item:hover {
@@ -1022,7 +1191,8 @@
 	}
 
 	.row-menu-item.is-checked {
-		color: var(--text-primary);
+		color: var(--accent);
+		font-weight: 600;
 	}
 
 	.row-menu-item.is-danger:hover {
@@ -1043,6 +1213,7 @@
 		gap: 8px;
 		padding-top: 10px;
 		border-top: 1px solid var(--border-subtle);
+		animation: drawerIn var(--dur-med, 220ms) var(--ease-out);
 	}
 
 	.inline-editor.meta-editor {
@@ -1071,6 +1242,10 @@
 		font-size: 11.5px;
 		font-weight: 500;
 		cursor: pointer;
+		transition:
+			background var(--dur-fast, 140ms) var(--ease-out),
+			border-color var(--dur-fast, 140ms) var(--ease-out),
+			color var(--dur-fast, 140ms) var(--ease-out);
 	}
 
 	.state-toggle.active,
@@ -1090,6 +1265,11 @@
 		color: var(--text-primary);
 		font-size: 12px;
 		outline: none;
+		transition: border-color var(--dur-fast, 140ms) var(--ease-out);
+	}
+
+	.editor-input:focus {
+		border-color: var(--accent-border, var(--border-hover));
 	}
 
 	.note-input {
@@ -1107,6 +1287,10 @@
 		font-size: 11.5px;
 		font-weight: 600;
 		cursor: pointer;
+		transition:
+			background var(--dur-fast, 140ms) var(--ease-out),
+			color var(--dur-fast, 140ms) var(--ease-out),
+			border-color var(--dur-fast, 140ms) var(--ease-out);
 	}
 
 	.editor-btn:hover {
@@ -1128,6 +1312,36 @@
 		.card-actions {
 			opacity: 1;
 			pointer-events: auto;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.ach-card,
+		.ach-compact,
+		.card-icon,
+		.compact-icon,
+		.card-progress-fill,
+		.card-actions,
+		.card-note,
+		.icon-btn,
+		.row-menu-item,
+		.state-toggle,
+		.tag-toggle,
+		.editor-input,
+		.editor-btn {
+			transition: none;
+		}
+
+		.ach-card:hover,
+		.ach-card:hover .card-icon,
+		.ach-compact:hover .compact-icon {
+			transform: none;
+		}
+
+		.ach-card.jump-flash,
+		.row-menu,
+		.inline-editor {
+			animation: none;
 		}
 	}
 </style>

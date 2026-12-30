@@ -92,55 +92,57 @@
 		{/if}
 
 		{#if game}
-			<div class="hero-content">
-				<div class="hero-identity">
-					{#if logoSrc}
-						{#key logoSrc}
-							<img
-								src={logoSrc}
-								alt={game.name || game.id}
-								class="hero-logo"
-								class:is-loaded={logoLoaded}
-								onload={() => (logoLoaded = true)}
-								onerror={handleLogoError}
-							/>
-						{/key}
+			{#key game.id}
+				<div class="hero-content">
+					<div class="hero-identity">
+						{#if logoSrc}
+							{#key logoSrc}
+								<img
+									src={logoSrc}
+									alt={game.name || game.id}
+									class="hero-logo"
+									class:is-loaded={logoLoaded}
+									onload={() => (logoLoaded = true)}
+									onerror={handleLogoError}
+								/>
+							{/key}
+						{/if}
+						{#if !logoSrc || !logoLoaded}
+							<h1 class="hero-title">{game.name || game.id}</h1>
+						{/if}
+					</div>
+
+					{#if metaParts.length > 0 || isRunning}
+						<p class="hero-meta tabular-nums">
+							{#if isRunning}
+								<span class="running-indicator">
+									<span class="running-dot" aria-hidden="true"></span>
+									<span>{$i18n.t('topbar.playing')}</span>
+								</span>
+								{#if metaParts.length > 0}<span class="meta-sep">•</span>{/if}
+							{/if}
+							{#each metaParts as part, idx (idx)}
+								{#if idx > 0}<span class="meta-sep">•</span>{/if}
+								<span>{part}</span>
+							{/each}
+						</p>
 					{/if}
-					{#if !logoSrc || !logoLoaded}
-						<h1 class="hero-title">{game.name || game.id}</h1>
+
+					{#if tags.length > 0}
+						<div class="hero-tags">
+							{#each tags as tag (tag)}
+								<span class="hero-tag">{tag}</span>
+							{/each}
+						</div>
+					{/if}
+
+					{#if actions}
+						<div class="hero-actions">
+							{@render actions()}
+						</div>
 					{/if}
 				</div>
-
-				{#if metaParts.length > 0 || isRunning}
-					<p class="hero-meta tabular-nums">
-						{#if isRunning}
-							<span class="running-indicator">
-								<span class="running-dot" aria-hidden="true"></span>
-								<span>{$i18n.t('topbar.playing')}</span>
-							</span>
-							{#if metaParts.length > 0}<span class="meta-sep">•</span>{/if}
-						{/if}
-						{#each metaParts as part, idx (idx)}
-							{#if idx > 0}<span class="meta-sep">•</span>{/if}
-							<span>{part}</span>
-						{/each}
-					</p>
-				{/if}
-
-				{#if tags.length > 0}
-					<div class="hero-tags">
-						{#each tags as tag (tag)}
-							<span class="hero-tag">{tag}</span>
-						{/each}
-					</div>
-				{/if}
-
-				{#if actions}
-					<div class="hero-actions">
-						{@render actions()}
-					</div>
-				{/if}
-			</div>
+			{/key}
 		{:else if empty}
 			<div class="hero-empty">
 				{@render empty()}
@@ -264,12 +266,30 @@
 		z-index: 4;
 	}
 
+	@keyframes heroContentIn {
+		from {
+			opacity: 0;
+			transform: translateY(10px);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
+	}
+
 	.hero-content {
 		display: flex;
 		flex-direction: column;
 		gap: 14px;
 		max-width: 680px;
 		margin-top: auto;
+		animation: heroContentIn var(--dur-med) var(--ease-out) both;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.hero-content {
+			animation: none;
+		}
 	}
 
 	.hero-identity {

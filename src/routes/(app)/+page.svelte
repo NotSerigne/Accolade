@@ -56,6 +56,157 @@
 	let hltbMap = $state<Record<string, HltbData>>({});
 	const attemptedHltbIds: Record<string, true> = {};
 
+	let carouselEl = $state<HTMLDivElement | null>(null);
+	let carouselCardWidth = $state(144);
+	let carouselVisibleCount = 6;
+	let canScrollCarousel = $state(false);
+	let canScrollLeft = $state(false);
+	let canScrollRight = $state(false);
+
+	const CAROUSEL_GAP = 16;
+	const CAROUSEL_PAD_X = 8;
+
+	function updateCarouselScrollState(el: HTMLDivElement) {
+		const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+		canScrollCarousel = maxScroll > 1;
+		canScrollLeft = el.scrollLeft > 1;
+		canScrollRight = el.scrollLeft < maxScroll - 1;
+	}
+
+	function measureCarousel(el: HTMLDivElement) {
+		const width = el.clientWidth;
+		if (width <= 0) return;
+		const innerW = Math.max(240, width - CAROUSEL_PAD_X * 2);
+		const visibleCount = Math.max(2, Math.floor((innerW + CAROUSEL_GAP) / (140 + CAROUSEL_GAP)));
+		const cardWidth =
+			Math.floor(((innerW - (visibleCount - 1) * CAROUSEL_GAP) / visibleCount) * 10) / 10;
+		carouselVisibleCount = visibleCount;
+		carouselCardWidth = cardWidth;
+		requestAnimationFrame(() => updateCarouselScrollState(el));
+	}
+
+	function prefersReducedMotion(): boolean {
+		return (
+			typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+		);
+	}
+
+	function scrollCarouselByPage(dir: -1 | 1) {
+		const el = carouselEl;
+		if (!el) return;
+		const step = Math.max(
+			carouselCardWidth + CAROUSEL_GAP,
+			Math.floor(carouselVisibleCount * (carouselCardWidth + CAROUSEL_GAP) - CAROUSEL_GAP)
+		);
+		const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+		const next = Math.max(0, Math.min(maxScroll, el.scrollLeft + dir * step));
+		el.scrollTo({ left: next, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+	}
+
+	$effect(() => {
+		const el = carouselEl;
+		if (!el) {
+			canScrollCarousel = false;
+			canScrollLeft = false;
+			canScrollRight = false;
+			return;
+		}
+
+		let targetScrollLeft = el.scrollLeft;
+		let rafId: number | null = null;
+
+		const cancelRaf = () => {
+			if (rafId !== null) {
+				cancelAnimationFrame(rafId);
+				rafId = null;
+			}
+		};
+
+		const animateScroll = () => {
+			const diff = targetScrollLeft - el.scrollLeft;
+			if (Math.abs(diff) < 0.5) {
+				el.scrollLeft = targetScrollLeft;
+				rafId = null;
+				updateCarouselScrollState(el);
+				return;
+			}
+			const prev = el.scrollLeft;
+			el.scrollLeft = prev + diff * 0.22;
+			if (Math.abs(el.scrollLeft - prev) < 0.05) {
+				el.scrollLeft = targetScrollLeft;
+				rafId = null;
+				updateCarouselScrollState(el);
+				return;
+			}
+			updateCarouselScrollState(el);
+			rafId = requestAnimationFrame(animateScroll);
+		};
+
+		const handleWheel = (e: WheelEvent) => {
+			const maxScroll = el.scrollWidth - el.clientWidth;
+			if (maxScroll <= 1) return;
+
+			if (Math.abs(e.deltaY) > 0 && Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
+				e.preventDefault();
+				const normalizedDelta =
+					e.deltaMode === 1
+						? e.deltaY * 32
+						: e.deltaMode === 2
+							? e.deltaY * el.clientWidth
+							: e.deltaY * 1.15;
+
+				if (rafId === null) {
+					targetScrollLeft = el.scrollLeft;
+				}
+				targetScrollLeft = Math.max(0, Math.min(maxScroll, targetScrollLeft + normalizedDelta));
+
+				if (prefersReducedMotion()) {
+					cancelRaf();
+					el.scrollLeft = targetScrollLeft;
+					updateCarouselScrollState(el);
+					return;
+				}
+
+				if (rafId === null) {
+					rafId = requestAnimationFrame(animateScroll);
+				}
+			} else if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+				// Let native horizontal trackpad deltaX scroll cleanly without fighting any lerp
+				cancelRaf();
+				targetScrollLeft = el.scrollLeft;
+			}
+		};
+
+		const handleScroll = () => {
+			updateCarouselScrollState(el);
+			if (rafId === null) {
+				targetScrollLeft = el.scrollLeft;
+			}
+		};
+
+		measureCarousel(el);
+
+		const ro = new ResizeObserver(() => measureCarousel(el));
+		ro.observe(el);
+		el.addEventListener('wheel', handleWheel, { passive: false });
+		el.addEventListener('scroll', handleScroll, { passive: true });
+
+		return () => {
+			cancelRaf();
+			ro.disconnect();
+			el.removeEventListener('wheel', handleWheel);
+			el.removeEventListener('scroll', handleScroll);
+		};
+	});
+
+	$effect(() => {
+		const el = carouselEl;
+		void recentlyPlayedGames.length;
+		if (!el) return;
+		const raf = requestAnimationFrame(() => updateCarouselScrollState(el));
+		return () => cancelAnimationFrame(raf);
+	});
+
 	function isTauriRuntime(): boolean {
 		return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 	}
@@ -329,7 +480,7 @@
 		{#snippet actions()}
 			{#if featuredGame}
 				<button type="button" class="hero-cta-primary" onclick={() => openGame(featuredGame.id)}>
-					<span>{$i18n.t('hero.viewAchievements')}</span>
+					<span>{$i18n.t('hero.viewGame')}</span>
 					<svg
 						width="15"
 						height="15"
@@ -408,29 +559,83 @@
 			<section class="carousel-section" aria-label={$i18n.t('home.recentlyPlayed')}>
 				<div class="section-header">
 					<h2 class="section-title">{$i18n.t('home.recentlyPlayed')}</h2>
-					<button
-						type="button"
-						class="section-link"
-						onclick={() => void goto(resolve('/(app)/games'))}
-					>
-						<span>{$i18n.t('topbar.library')}</span>
-						<svg
-							width="14"
-							height="14"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							aria-hidden="true"
+					<div class="section-header-actions">
+						{#if canScrollCarousel}
+							<div class="carousel-nav">
+								<button
+									type="button"
+									class="carousel-nav-btn"
+									disabled={!canScrollLeft}
+									aria-label={$i18n.t('stats.previous')}
+									title={$i18n.t('stats.previous')}
+									onclick={() => scrollCarouselByPage(-1)}
+								>
+									<svg
+										width="13"
+										height="13"
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="2.2"
+										stroke-linecap="round"
+										stroke-linejoin="round"
+										aria-hidden="true"
+									>
+										<path d="M15 18l-6-6 6-6" />
+									</svg>
+								</button>
+								<button
+									type="button"
+									class="carousel-nav-btn"
+									disabled={!canScrollRight}
+									aria-label={$i18n.t('stats.next')}
+									title={$i18n.t('stats.next')}
+									onclick={() => scrollCarouselByPage(1)}
+								>
+									<svg
+										width="13"
+										height="13"
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="2.2"
+										stroke-linecap="round"
+										stroke-linejoin="round"
+										aria-hidden="true"
+									>
+										<path d="M9 18l6-6-6-6" />
+									</svg>
+								</button>
+							</div>
+						{/if}
+						<button
+							type="button"
+							class="section-link"
+							onclick={() => void goto(resolve('/(app)/games'))}
 						>
-							<path d="M9 18l6-6-6-6" />
-						</svg>
-					</button>
+							<span>{$i18n.t('topbar.library')}</span>
+							<svg
+								width="14"
+								height="14"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								aria-hidden="true"
+							>
+								<path d="M9 18l6-6-6-6" />
+							</svg>
+						</button>
+					</div>
 				</div>
 
-				<div class="carousel-track">
+				<div
+					class="carousel-track"
+					bind:this={carouselEl}
+					style:--carousel-card-width="{carouselCardWidth}px"
+				>
 					{#each recentlyPlayedGames as game (game.id)}
 						{@const stats = gameStatsMap.get(game.id)}
 						<CoverCard
@@ -575,12 +780,26 @@
 		cursor: pointer;
 		white-space: nowrap;
 		transition:
-			opacity 0.16s var(--ease-out),
-			transform 0.16s var(--ease-out);
+			opacity var(--dur-fast) var(--ease-out),
+			transform var(--dur-fast) var(--ease-out),
+			box-shadow var(--dur-fast) var(--ease-out);
+	}
+
+	.hero-cta-primary svg {
+		transition: transform var(--dur-fast) var(--ease-out);
 	}
 
 	.hero-cta-primary:hover {
-		opacity: 0.9;
+		opacity: 0.92;
+		transform: translateY(-1px);
+	}
+
+	.hero-cta-primary:hover svg {
+		transform: translateX(3px);
+	}
+
+	.hero-cta-primary:active {
+		transform: translateY(0) scale(0.98);
 	}
 
 	.hero-icon-btn {
@@ -597,21 +816,24 @@
 		justify-content: center;
 		cursor: pointer;
 		transition:
-			color 0.16s var(--ease-out),
-			background 0.16s var(--ease-out),
-			border-color 0.16s var(--ease-out);
+			color var(--dur-fast) var(--ease-out),
+			background var(--dur-fast) var(--ease-out),
+			border-color var(--dur-fast) var(--ease-out),
+			transform var(--dur-fast) var(--ease-out);
 	}
 
 	.hero-icon-btn:hover {
 		color: var(--text-primary);
 		border-color: var(--border-hover);
 		background: var(--bg-surface-elevated);
+		transform: translateY(-1px);
 	}
 
-	.hero-icon-btn.is-favorited {
-		color: var(--text-primary);
-		border-color: var(--border-hover);
-		background: var(--bg-surface-elevated);
+	.hero-icon-btn.is-favorited,
+	.hero-icon-btn.is-favorited:hover {
+		color: var(--accent);
+		border-color: var(--accent-border);
+		background: var(--accent-soft);
 	}
 
 	.empty-hero {
@@ -667,6 +889,47 @@
 		gap: 12px;
 	}
 
+	.section-header-actions {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.carousel-nav {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+	}
+
+	.carousel-nav-btn {
+		width: 26px;
+		height: 26px;
+		border-radius: 50%;
+		border: 1px solid var(--border-subtle);
+		background: var(--bg-surface);
+		color: var(--text-secondary);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		cursor: pointer;
+		transition:
+			color var(--dur-fast) var(--ease-out),
+			background var(--dur-fast) var(--ease-out),
+			border-color var(--dur-fast) var(--ease-out),
+			opacity var(--dur-fast) var(--ease-out);
+	}
+
+	.carousel-nav-btn:hover:not(:disabled) {
+		color: var(--text-primary);
+		background: var(--bg-surface-elevated);
+		border-color: var(--border-hover);
+	}
+
+	.carousel-nav-btn:disabled {
+		opacity: 0.32;
+		cursor: default;
+	}
+
 	.section-title {
 		font-size: 15px;
 		font-weight: 600;
@@ -688,8 +951,12 @@
 		font-weight: 500;
 		cursor: pointer;
 		transition:
-			color 0.16s var(--ease-out),
-			background 0.16s var(--ease-out);
+			color var(--dur-fast) var(--ease-out),
+			background var(--dur-fast) var(--ease-out);
+	}
+
+	.section-link svg {
+		transition: transform var(--dur-fast) var(--ease-out);
 	}
 
 	.section-link:hover {
@@ -697,19 +964,24 @@
 		background: var(--surface-hover);
 	}
 
+	.section-link:hover svg {
+		transform: translateX(2px);
+	}
+
 	.carousel-track {
 		display: flex;
 		align-items: flex-start;
-		gap: 14px;
+		gap: 16px;
 		overflow-x: auto;
 		overflow-y: hidden;
-		padding: 6px 4px 12px;
-		margin: -6px -4px -4px;
-		scroll-snap-type: x proximity;
+		padding: 10px 8px 18px;
+		margin: -10px -8px -10px;
+		scrollbar-width: none;
+		-ms-overflow-style: none;
 	}
 
-	.carousel-track > :global(*) {
-		scroll-snap-align: start;
+	.carousel-track::-webkit-scrollbar {
+		display: none;
 	}
 
 	/* ── Airy 2-Column Bento Grid ── */
@@ -832,8 +1104,8 @@
 	.xp-fill {
 		height: 100%;
 		border-radius: var(--radius-pill);
-		background: var(--text-primary);
-		transition: width 0.4s var(--ease-out);
+		background: var(--accent);
+		transition: width var(--dur-slow) var(--ease-out);
 	}
 
 	.xp-meta {
@@ -929,12 +1201,8 @@
 	.rarity-fill {
 		height: 100%;
 		border-radius: var(--radius-pill);
-		background: rgba(255, 255, 255, 0.72);
-		transition: width 0.4s var(--ease-out);
-	}
-
-	:global([data-theme='light']) .rarity-fill {
-		background: rgba(24, 24, 27, 0.65);
+		background: var(--accent);
+		transition: width var(--dur-slow) var(--ease-out);
 	}
 
 	.rarity-count {
@@ -943,6 +1211,27 @@
 		color: var(--text-primary);
 		min-width: 32px;
 		text-align: right;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.hero-cta-primary,
+		.hero-cta-primary svg,
+		.hero-icon-btn,
+		.carousel-nav-btn,
+		.section-link,
+		.section-link svg,
+		.xp-fill,
+		.rarity-fill {
+			transition: none;
+		}
+
+		.hero-cta-primary:hover,
+		.hero-cta-primary:hover svg,
+		.hero-cta-primary:active,
+		.hero-icon-btn:hover,
+		.section-link:hover svg {
+			transform: none;
+		}
 	}
 
 	@media (max-width: 960px) {

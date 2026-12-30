@@ -113,7 +113,7 @@ type ThemeCache = Pick<AppSettings, 'theme' | 'accentColor'> & {
 
 function isCustomAccent(accentColor: string): boolean {
 	const normalized = accentColor.trim().toLowerCase();
-	return normalized !== '#ffffff' && normalized !== '#c8a96e' && normalized !== '#18181b';
+	return normalized !== '' && normalized !== '#ffffff' && normalized !== '#18181b';
 }
 
 function readThemeCache(): ThemeCache | null {
@@ -244,12 +244,16 @@ function syncAccentVariables(
 		root.style.removeProperty('--accent-default');
 		root.style.removeProperty('--accent');
 		root.style.removeProperty('--accent-text');
+		root.style.removeProperty('--active-bg');
+		root.style.removeProperty('--active-text');
 		return;
 	}
 	const { accent, text } = calibrateAccentForTheme(accentColor, resolvedTheme);
 	root.style.setProperty('--accent-default', accent);
 	root.style.setProperty('--accent', accent);
 	root.style.setProperty('--accent-text', text);
+	root.style.setProperty('--active-bg', accent);
+	root.style.setProperty('--active-text', text);
 }
 
 export function applyTheme(s: AppSettings): void {

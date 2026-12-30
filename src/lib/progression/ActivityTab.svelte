@@ -784,8 +784,8 @@
 				>
 					<defs>
 						<linearGradient id="kuro-curve-grad" x1="0%" y1="0%" x2="0%" y2="100%">
-							<stop offset="0%" stop-color="var(--text-primary)" stop-opacity="0.18" />
-							<stop offset="100%" stop-color="var(--text-primary)" stop-opacity="0" />
+							<stop offset="0%" stop-color="var(--accent)" stop-opacity="0.22" />
+							<stop offset="100%" stop-color="var(--accent)" stop-opacity="0" />
 						</linearGradient>
 					</defs>
 
@@ -1011,49 +1011,51 @@
 			</div>
 
 			<!-- Bottom List: Clean horizontal rows clickable to /games/[id] -->
-			<div class="breakdown-list">
-				{#each visibleBreakdownRows as row (row.game.id)}
-					{@const iconUrl = getGameIconUrl(row.game)}
-					{@const hasIcon = Boolean(iconUrl) && !failedIcons.has(iconUrl)}
-					<button type="button" class="breakdown-row" onclick={() => openGame(row.game.id)}>
-						{#if hasIcon}
-							<img
-								class="row-game-icon"
-								src={iconUrl}
-								alt={row.game.name}
-								loading="lazy"
-								decoding="async"
-								onerror={() => failedIcons.add(iconUrl)}
-							/>
-						{:else}
-							<span class="row-game-fallback" aria-hidden="true">
-								{getInitials(row.game.name)}
-							</span>
-						{/if}
+			{#key breakdownMode}
+				<div class="breakdown-list">
+					{#each visibleBreakdownRows as row (row.game.id)}
+						{@const iconUrl = getGameIconUrl(row.game)}
+						{@const hasIcon = Boolean(iconUrl) && !failedIcons.has(iconUrl)}
+						<button type="button" class="breakdown-row" onclick={() => openGame(row.game.id)}>
+							{#if hasIcon}
+								<img
+									class="row-game-icon"
+									src={iconUrl}
+									alt={row.game.name}
+									loading="lazy"
+									decoding="async"
+									onerror={() => failedIcons.add(iconUrl)}
+								/>
+							{:else}
+								<span class="row-game-fallback" aria-hidden="true">
+									{getInitials(row.game.name)}
+								</span>
+							{/if}
 
-						<div class="row-center">
-							<div class="row-name-line">
-								<span class="row-game-name">{row.game.name}</span>
-								{#if row.isPlatinum}
-									<span class="row-plat-dot" title="100%" aria-hidden="true"></span>
-								{/if}
+							<div class="row-center">
+								<div class="row-name-line">
+									<span class="row-game-name">{row.game.name}</span>
+									{#if row.isPlatinum}
+										<span class="row-plat-dot" title="100%" aria-hidden="true"></span>
+									{/if}
+								</div>
+								<div class="row-bar-track" aria-hidden="true">
+									<div
+										class="row-bar-fill"
+										class:is-gold={row.isPlatinum}
+										style:width="{row.barWidthPct}%"
+									></div>
+								</div>
 							</div>
-							<div class="row-bar-track" aria-hidden="true">
-								<div
-									class="row-bar-fill"
-									class:is-gold={row.isPlatinum}
-									style:width="{row.barWidthPct}%"
-								></div>
-							</div>
-						</div>
 
-						<div class="row-right tabular-nums">
-							<span class="row-primary-val">{row.formattedValue}</span>
-							<span class="row-pct" class:is-gold={row.isPlatinum}>{row.rightPctText}</span>
-						</div>
-					</button>
-				{/each}
-			</div>
+							<div class="row-right tabular-nums">
+								<span class="row-primary-val">{row.formattedValue}</span>
+								<span class="row-pct" class:is-gold={row.isPlatinum}>{row.rightPctText}</span>
+							</div>
+						</button>
+					{/each}
+				</div>
+			{/key}
 
 			{#if gameBreakdown.rows.length > 12}
 				<div class="breakdown-footer">
@@ -1094,6 +1096,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 3px;
+		animation: tooltipIn 140ms var(--ease-out);
 	}
 
 	.tooltip-title {
@@ -1181,12 +1184,14 @@
 		cursor: pointer;
 		transition:
 			background 0.14s var(--ease-out),
-			color 0.14s var(--ease-out);
+			color 0.14s var(--ease-out),
+			transform 0.14s var(--ease-out);
 	}
 
 	.arrow-btn:hover:not(:disabled) {
 		background: var(--bg-surface-elevated);
 		color: var(--text-primary);
+		transform: translateY(-1px);
 	}
 
 	.arrow-btn:disabled {
@@ -1285,7 +1290,7 @@
 
 	.heat-cell:not(.is-future):hover {
 		transform: scale(1.18);
-		outline: 1px solid rgba(255, 255, 255, 0.5);
+		outline: 1px solid color-mix(in srgb, var(--accent) 70%, transparent);
 		outline-offset: 1px;
 		position: relative;
 		z-index: 2;
@@ -1361,15 +1366,15 @@
 
 	.curve-line {
 		fill: none;
-		stroke: var(--text-primary);
+		stroke: var(--accent);
 		stroke-width: 2;
 		stroke-linecap: round;
 		stroke-linejoin: round;
 	}
 
 	.curve-dot {
-		fill: var(--text-primary);
-		opacity: 0.75;
+		fill: var(--accent);
+		opacity: 0.78;
 	}
 
 	.hover-guide {
@@ -1383,7 +1388,7 @@
 	}
 
 	.curve-dot-active {
-		fill: var(--text-primary);
+		fill: var(--accent);
 		stroke: var(--bg-base);
 		stroke-width: 2;
 	}
@@ -1408,11 +1413,11 @@
 	}
 
 	.hatch-peak-bg {
-		fill: #d4d4d8;
+		fill: color-mix(in srgb, var(--accent) 68%, var(--bg-base));
 	}
 
 	.hatch-peak-line {
-		stroke: #ffffff;
+		stroke: var(--accent);
 	}
 
 	:global([data-theme='light']) .hatch-bg {
@@ -1423,14 +1428,6 @@
 		stroke: rgba(24, 24, 27, 0.16);
 	}
 
-	:global([data-theme='light']) .hatch-peak-bg {
-		fill: #27272a;
-	}
-
-	:global([data-theme='light']) .hatch-peak-line {
-		stroke: #18181b;
-	}
-
 	.hatch-bar-group {
 		cursor: pointer;
 		outline: none;
@@ -1439,15 +1436,26 @@
 	.hatch-bar-rect {
 		stroke: rgba(255, 255, 255, 0.1);
 		stroke-width: 1;
+		transform-box: fill-box;
+		transform-origin: center bottom;
 		transition:
 			opacity 0.16s var(--ease-out),
-			stroke 0.16s var(--ease-out);
+			stroke 0.16s var(--ease-out),
+			transform 0.18s var(--ease-out);
+	}
+
+	:global([data-theme='light']) .hatch-bar-rect {
+		stroke: rgba(24, 24, 27, 0.12);
+	}
+
+	.hatch-bar-group.is-hovered .hatch-bar-rect {
+		transform: translateY(-2px);
 	}
 
 	.hatch-bar-group.is-peak .hatch-bar-rect,
 	.hatch-bar-group.is-hovered .hatch-bar-rect,
 	.hatch-bar-group:focus-visible .hatch-bar-rect {
-		stroke: var(--text-primary);
+		stroke: var(--accent);
 		stroke-width: 1.25;
 	}
 
@@ -1455,12 +1463,14 @@
 		fill: var(--text-secondary);
 		font-size: 11px;
 		font-weight: 600;
+		transition: fill 0.16s var(--ease-out);
 	}
 
 	.bar-game-label {
 		fill: var(--text-muted);
 		font-size: 11px;
 		font-weight: 500;
+		transition: fill 0.16s var(--ease-out);
 	}
 
 	.bar-val-label.is-bright,
@@ -1477,6 +1487,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 4px;
+		animation: listFadeIn 200ms var(--ease-out);
 	}
 
 	.breakdown-row {
@@ -1493,12 +1504,14 @@
 		min-width: 0;
 		transition:
 			background 0.15s var(--ease-out),
-			border-color 0.15s var(--ease-out);
+			border-color 0.15s var(--ease-out),
+			transform 0.16s var(--ease-out);
 	}
 
 	.breakdown-row:hover {
 		background: var(--bg-surface-elevated);
 		border-color: var(--border-subtle);
+		transform: translateX(2px);
 	}
 
 	.row-game-icon,
@@ -1568,7 +1581,7 @@
 	.row-bar-fill {
 		height: 100%;
 		border-radius: var(--radius-pill);
-		background: var(--text-primary);
+		background: var(--accent);
 		transition: width 0.3s var(--ease-out);
 	}
 
@@ -1621,12 +1634,14 @@
 		cursor: pointer;
 		transition:
 			color 0.14s var(--ease-out),
-			border-color 0.14s var(--ease-out);
+			border-color 0.14s var(--ease-out),
+			transform 0.14s var(--ease-out);
 	}
 
 	.expand-btn:hover {
 		color: var(--text-primary);
 		border-color: var(--border-hover);
+		transform: translateY(-1px);
 	}
 
 	.empty-state {
@@ -1634,5 +1649,34 @@
 		text-align: center;
 		font-size: 13px;
 		color: var(--text-muted);
+	}
+
+	@keyframes tooltipIn {
+		from {
+			opacity: 0;
+			transform: translateY(3px) scale(0.98);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0) scale(1);
+		}
+	}
+
+	@keyframes listFadeIn {
+		from {
+			opacity: 0;
+			transform: translateY(5px);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0);
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.kuro-tooltip,
+		.breakdown-list {
+			animation: none;
+		}
 	}
 </style>

@@ -96,17 +96,21 @@
 		</header>
 
 		<div class="progression-body" role="tabpanel">
-			{#if activeTab === 'overview'}
-				<OverviewTab />
-			{:else if activeTab === 'activity'}
-				<ActivityTab />
-			{:else if activeTab === 'objectives'}
-				<ObjectivesTab />
-			{:else if activeTab === 'journal'}
-				<JournalTab />
-			{:else if activeTab === 'compare'}
-				<CompareTab />
-			{/if}
+			{#key activeTab}
+				<div class="tab-panel">
+					{#if activeTab === 'overview'}
+						<OverviewTab />
+					{:else if activeTab === 'activity'}
+						<ActivityTab />
+					{:else if activeTab === 'objectives'}
+						<ObjectivesTab />
+					{:else if activeTab === 'journal'}
+						<JournalTab />
+					{:else if activeTab === 'compare'}
+						<CompareTab />
+					{/if}
+				</div>
+			{/key}
 		</div>
 	</div>
 </main>
@@ -171,5 +175,30 @@
 		flex-direction: column;
 		gap: 20px;
 		min-width: 0;
+	}
+
+	.tab-panel {
+		display: flex;
+		flex-direction: column;
+		gap: 20px;
+		min-width: 0;
+		animation: tabIn 240ms var(--ease-out);
+	}
+
+	@keyframes tabIn {
+		from {
+			opacity: 0;
+			transform: translateY(8px);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0);
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.tab-panel {
+			animation: none;
+		}
 	}
 </style>

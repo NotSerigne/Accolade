@@ -447,126 +447,130 @@
 			/>
 		</div>
 
-		{#if compareMode === 'steam'}
-			<form
-				class="steam-form"
-				onsubmit={(e) => {
-					e.preventDefault();
-					void compareWithSteamFriend();
-				}}
-			>
-				<input
-					type="text"
-					class="steam-input"
-					bind:value={steamIdentifier}
-					placeholder={$i18n.t('compare.steamInputPlaceholder')}
-					disabled={isFetchingFriend}
-				/>
-				<button
-					type="submit"
-					class="steam-submit-btn"
-					disabled={isFetchingFriend || !steamIdentifier.trim()}
-				>
-					{#if isFetchingFriend}
-						<span class="btn-spinner" aria-hidden="true"></span>
-						<span>{$i18n.t('compare.steamComparing')}</span>
-					{:else}
-						<span>{$i18n.t('compare.steamCompareBtn')}</span>
-					{/if}
-				</button>
-			</form>
-
-			{#if steamError}
-				<div class="steam-error" role="alert">
-					<svg
-						width="15"
-						height="15"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
-						<circle cx="12" cy="12" r="10" />
-						<line x1="12" y1="8" x2="12" y2="12" />
-						<line x1="12" y1="16" x2="12.01" y2="16" />
-					</svg>
-					<span>{steamError}</span>
-				</div>
-			{/if}
-
-			{#if recentFriends.length > 0}
-				<div class="recent-friends">
-					<span class="recent-label">{$i18n.t('compare.recentFriends')}</span>
-					<div class="recent-list">
-						{#each recentFriends as friend (friend.steamid)}
-							<div class="friend-chip">
-								<button
-									type="button"
-									class="friend-btn"
-									disabled={isFetchingFriend}
-									onclick={() => void compareWithSteamFriend(friend.steamid)}
-								>
-									<img
-										src={friend.avatarfull || FALLBACK_AVATAR}
-										alt=""
-										class="friend-avatar"
-										loading="lazy"
-										decoding="async"
-									/>
-									<span class="friend-name">{friend.personaname}</span>
-								</button>
-								<button
-									type="button"
-									class="friend-remove"
-									aria-label={$i18n.t('compare.removeRecentFriend')}
-									title={$i18n.t('compare.removeRecentFriend')}
-									disabled={isFetchingFriend}
-									onclick={(e) => removeRecentFriend(friend.steamid, e)}
-								>
-									×
-								</button>
-							</div>
-						{/each}
-					</div>
-				</div>
-			{/if}
-		{:else}
-			<div class="json-controls">
-				<label class="upload-trigger">
-					<svg
-						width="16"
-						height="16"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-						aria-hidden="true"
-					>
-						<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-						<polyline points="17 8 12 3 7 8" />
-						<line x1="12" y1="3" x2="12" y2="15" />
-					</svg>
-					<span>{$i18n.t('compare.selectProfiles')}</span>
-					<input
-						type="file"
-						accept=".json"
-						multiple
-						class="hidden-file-input"
-						onchange={(e) => {
-							const input = e.currentTarget;
-							if (input.files) void handleFiles(input.files);
-							input.value = '';
+		{#key compareMode}
+			<div class="mode-panel">
+				{#if compareMode === 'steam'}
+					<form
+						class="steam-form"
+						onsubmit={(e) => {
+							e.preventDefault();
+							void compareWithSteamFriend();
 						}}
-					/>
-				</label>
-				<p class="drop-hint">{$i18n.t('compare.dropHint')}</p>
+					>
+						<input
+							type="text"
+							class="steam-input"
+							bind:value={steamIdentifier}
+							placeholder={$i18n.t('compare.steamInputPlaceholder')}
+							disabled={isFetchingFriend}
+						/>
+						<button
+							type="submit"
+							class="steam-submit-btn"
+							disabled={isFetchingFriend || !steamIdentifier.trim()}
+						>
+							{#if isFetchingFriend}
+								<span class="btn-spinner" aria-hidden="true"></span>
+								<span>{$i18n.t('compare.steamComparing')}</span>
+							{:else}
+								<span>{$i18n.t('compare.steamCompareBtn')}</span>
+							{/if}
+						</button>
+					</form>
+
+					{#if steamError}
+						<div class="steam-error" role="alert">
+							<svg
+								width="15"
+								height="15"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								aria-hidden="true"
+							>
+								<circle cx="12" cy="12" r="10" />
+								<line x1="12" y1="8" x2="12" y2="12" />
+								<line x1="12" y1="16" x2="12.01" y2="16" />
+							</svg>
+							<span>{steamError}</span>
+						</div>
+					{/if}
+
+					{#if recentFriends.length > 0}
+						<div class="recent-friends">
+							<span class="recent-label">{$i18n.t('compare.recentFriends')}</span>
+							<div class="recent-list">
+								{#each recentFriends as friend (friend.steamid)}
+									<div class="friend-chip">
+										<button
+											type="button"
+											class="friend-btn"
+											disabled={isFetchingFriend}
+											onclick={() => void compareWithSteamFriend(friend.steamid)}
+										>
+											<img
+												src={friend.avatarfull || FALLBACK_AVATAR}
+												alt=""
+												class="friend-avatar"
+												loading="lazy"
+												decoding="async"
+											/>
+											<span class="friend-name">{friend.personaname}</span>
+										</button>
+										<button
+											type="button"
+											class="friend-remove"
+											aria-label={$i18n.t('compare.removeRecentFriend')}
+											title={$i18n.t('compare.removeRecentFriend')}
+											disabled={isFetchingFriend}
+											onclick={(e) => removeRecentFriend(friend.steamid, e)}
+										>
+											×
+										</button>
+									</div>
+								{/each}
+							</div>
+						</div>
+					{/if}
+				{:else}
+					<div class="json-controls">
+						<label class="upload-trigger">
+							<svg
+								width="16"
+								height="16"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								aria-hidden="true"
+							>
+								<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+								<polyline points="17 8 12 3 7 8" />
+								<line x1="12" y1="3" x2="12" y2="15" />
+							</svg>
+							<span>{$i18n.t('compare.selectProfiles')}</span>
+							<input
+								type="file"
+								accept=".json"
+								multiple
+								class="hidden-file-input"
+								onchange={(e) => {
+									const input = e.currentTarget;
+									if (input.files) void handleFiles(input.files);
+									input.value = '';
+								}}
+							/>
+						</label>
+						<p class="drop-hint">{$i18n.t('compare.dropHint')}</p>
+					</div>
+				{/if}
 			</div>
-		{/if}
+		{/key}
 	</div>
 
 	<div class="profiles-arena">
@@ -718,225 +722,228 @@
 	{#if profile1 && profile2}
 		{@const s1 = profile1.stats}
 		{@const s2 = profile2.stats}
-
-		<BentoCard padding="md">
-			<div class="summary-ribbon">
-				<div class="ribbon-metric">
-					<span class="ribbon-label">{$i18n.t('compare.avgCompletion')}</span>
-					<div class="ribbon-value tabular-nums">
-						<span class:is-leader={(statsSummary?.comp1 ?? 0) >= (statsSummary?.comp2 ?? 0)}>
-							{statsSummary?.comp1 ?? 0}%
-						</span>
-						<span class="vs-inline">{$i18n.t('compare.vsShort')}</span>
-						<span class:is-leader={(statsSummary?.comp2 ?? 0) > (statsSummary?.comp1 ?? 0)}>
-							{statsSummary?.comp2 ?? 0}%
-						</span>
-					</div>
-				</div>
-
-				<div class="ribbon-divider" aria-hidden="true"></div>
-
-				<div class="ribbon-metric">
-					<span class="ribbon-label">{$i18n.t('compare.commonGames')}</span>
-					<div class="ribbon-value tabular-nums">
-						<span class="is-leader">{statsSummary?.commonCount ?? 0}</span>
-					</div>
-				</div>
-
-				<button type="button" class="reset-btn" onclick={reset}>
-					{$i18n.t('compare.reset')}
-				</button>
-			</div>
-		</BentoCard>
-
-		<BentoCard title={$i18n.t('compare.statDuel')}>
-			<div class="duel-grid">
-				<div class="duel-cell">
-					<span class="duel-label">{$i18n.t('compare.totalUnlocked')}</span>
-					<div class="duel-values tabular-nums">
-						<span
-							class="duel-v1"
-							class:is-leader={(s1?.totalUnlocked ?? 0) >= (s2?.totalUnlocked ?? 0)}
-						>
-							{s1?.totalUnlocked ?? '?'}
-						</span>
-						<span class="duel-vs">{$i18n.t('compare.vsShort')}</span>
-						<span
-							class="duel-v2"
-							class:is-leader={(s2?.totalUnlocked ?? 0) > (s1?.totalUnlocked ?? 0)}
-						>
-							{s2?.totalUnlocked ?? '?'}
-						</span>
-					</div>
-				</div>
-
-				<div class="duel-cell">
-					<span class="duel-label">{$i18n.t('compare.recordDay')}</span>
-					<div class="duel-values tabular-nums">
-						<span
-							class="duel-v1"
-							class:is-leader={(s1?.maxAchievementsInDay ?? 0) >= (s2?.maxAchievementsInDay ?? 0)}
-						>
-							{s1?.maxAchievementsInDay ?? '?'}
-						</span>
-						<span class="duel-vs">{$i18n.t('compare.vsShort')}</span>
-						<span
-							class="duel-v2"
-							class:is-leader={(s2?.maxAchievementsInDay ?? 0) > (s1?.maxAchievementsInDay ?? 0)}
-						>
-							{s2?.maxAchievementsInDay ?? '?'}
-						</span>
-					</div>
-				</div>
-
-				<div class="duel-cell">
-					<span class="duel-label">{$i18n.t('compare.recordWeek')}</span>
-					<div class="duel-values tabular-nums">
-						<span
-							class="duel-v1"
-							class:is-leader={(s1?.maxAchievementsInWeek ?? 0) >= (s2?.maxAchievementsInWeek ?? 0)}
-						>
-							{s1?.maxAchievementsInWeek ?? '?'}
-						</span>
-						<span class="duel-vs">{$i18n.t('compare.vsShort')}</span>
-						<span
-							class="duel-v2"
-							class:is-leader={(s2?.maxAchievementsInWeek ?? 0) > (s1?.maxAchievementsInWeek ?? 0)}
-						>
-							{s2?.maxAchievementsInWeek ?? '?'}
-						</span>
-					</div>
-				</div>
-
-				<div class="duel-cell">
-					<span class="duel-label">{$i18n.t('compare.remaining')}</span>
-					<div class="duel-values tabular-nums">
-						<span
-							class="duel-v1"
-							class:is-leader={(s1?.totalRemaining ?? 0) <= (s2?.totalRemaining ?? 0)}
-						>
-							{s1?.totalRemaining ?? '?'}
-						</span>
-						<span class="duel-vs">{$i18n.t('compare.vsShort')}</span>
-						<span
-							class="duel-v2"
-							class:is-leader={(s2?.totalRemaining ?? 0) < (s1?.totalRemaining ?? 0)}
-						>
-							{s2?.totalRemaining ?? '?'}
-						</span>
-					</div>
-				</div>
-
-				<div class="duel-cell is-wide">
-					<span class="duel-label">{$i18n.t('compare.rarestUnlocked')}</span>
-					<div class="rarest-duel">
-						<div class="rarest-side">
-							<span class="player-dot p1" aria-hidden="true"></span>
-							{#if s1?.rarestAchievement}
-								<span class="rarest-name">{s1.rarestAchievement.name}</span>
-								<span class="rarity-metric tabular-nums">
-									<span
-										class="rarity-dot"
-										style:background={getRarityCssVar(getRarityTier7(s1.rarestAchievement.pct))}
-										aria-hidden="true"
-									></span>
-									<span>{s1.rarestAchievement.pct}%</span>
-								</span>
-							{:else}
-								<span class="rarest-na">{$i18n.t('compare.na')}</span>
-							{/if}
-						</div>
-
-						<span class="rarest-sep">{$i18n.t('compare.against')}</span>
-
-						<div class="rarest-side">
-							<span class="player-dot p2" aria-hidden="true"></span>
-							{#if s2?.rarestAchievement}
-								<span class="rarest-name">{s2.rarestAchievement.name}</span>
-								<span class="rarity-metric tabular-nums">
-									<span
-										class="rarity-dot"
-										style:background={getRarityCssVar(getRarityTier7(s2.rarestAchievement.pct))}
-										aria-hidden="true"
-									></span>
-									<span>{s2.rarestAchievement.pct}%</span>
-								</span>
-							{:else}
-								<span class="rarest-na">{$i18n.t('compare.na')}</span>
-							{/if}
+		<div class="results-stack">
+			<BentoCard padding="md">
+				<div class="summary-ribbon">
+					<div class="ribbon-metric">
+						<span class="ribbon-label">{$i18n.t('compare.avgCompletion')}</span>
+						<div class="ribbon-value tabular-nums">
+							<span class:is-leader={(statsSummary?.comp1 ?? 0) >= (statsSummary?.comp2 ?? 0)}>
+								{statsSummary?.comp1 ?? 0}%
+							</span>
+							<span class="vs-inline">{$i18n.t('compare.vsShort')}</span>
+							<span class:is-leader={(statsSummary?.comp2 ?? 0) > (statsSummary?.comp1 ?? 0)}>
+								{statsSummary?.comp2 ?? 0}%
+							</span>
 						</div>
 					</div>
-				</div>
-			</div>
-		</BentoCard>
 
-		{#if commonGames.length > 0}
-			<BentoCard title={$i18n.t('compare.commonGamesComparison')}>
-				{#snippet headerRight()}
-					<div class="legend">
-						<span class="legend-item">
-							<span class="legend-swatch p1" aria-hidden="true"></span>
-							<span class="legend-name">{p1Name}</span>
-						</span>
-						<span class="legend-item">
-							<span class="legend-swatch p2" aria-hidden="true"></span>
-							<span class="legend-name">{p2Name}</span>
-						</span>
-					</div>
-				{/snippet}
+					<div class="ribbon-divider" aria-hidden="true"></div>
 
-				<div class="common-grid">
-					{#each commonGames as game (game.id)}
-						{@const g1 = getGameStats(profile1, game.id)}
-						{@const g2 = getGameStats(profile2, game.id)}
-						<div class="common-card">
-							<div class="common-head">
-								<img
-									src={getGameIconUrl(game)}
-									alt=""
-									class="common-icon"
-									loading="lazy"
-									decoding="async"
-									onerror={(e) => {
-										const t = e.currentTarget as HTMLImageElement;
-										if (game.steam_id && !t.src.includes('header.jpg')) {
-											t.src = `https://cdn.cloudflare.steamstatic.com/steam/apps/${game.steam_id}/header.jpg`;
-										}
-									}}
-								/>
-								<span class="common-title">{game.name}</span>
-							</div>
-
-							<div class="bars-stack">
-								<div class="bar-row">
-									<div class="bar-track">
-										<div class="bar-fill p1" style:width="{g1.pct}%"></div>
-									</div>
-									<div class="bar-meta tabular-nums">
-										<span class="bar-fraction">{g1.unlocked}/{g1.total}</span>
-										<span class="bar-pct is-p1">{g1.pct}%</span>
-									</div>
-								</div>
-
-								<div class="bar-row">
-									<div class="bar-track">
-										<div class="bar-fill p2" style:width="{g2.pct}%"></div>
-									</div>
-									<div class="bar-meta tabular-nums">
-										<span class="bar-fraction">{g2.unlocked}/{g2.total}</span>
-										<span class="bar-pct">{g2.pct}%</span>
-									</div>
-								</div>
-							</div>
+					<div class="ribbon-metric">
+						<span class="ribbon-label">{$i18n.t('compare.commonGames')}</span>
+						<div class="ribbon-value tabular-nums">
+							<span class="is-leader">{statsSummary?.commonCount ?? 0}</span>
 						</div>
-					{/each}
+					</div>
+
+					<button type="button" class="reset-btn" onclick={reset}>
+						{$i18n.t('compare.reset')}
+					</button>
 				</div>
 			</BentoCard>
-		{:else}
-			<BentoCard>
-				<p class="empty-copy">{$i18n.t('compare.noCommonGames')}</p>
+
+			<BentoCard title={$i18n.t('compare.statDuel')}>
+				<div class="duel-grid">
+					<div class="duel-cell">
+						<span class="duel-label">{$i18n.t('compare.totalUnlocked')}</span>
+						<div class="duel-values tabular-nums">
+							<span
+								class="duel-v1"
+								class:is-leader={(s1?.totalUnlocked ?? 0) >= (s2?.totalUnlocked ?? 0)}
+							>
+								{s1?.totalUnlocked ?? '?'}
+							</span>
+							<span class="duel-vs">{$i18n.t('compare.vsShort')}</span>
+							<span
+								class="duel-v2"
+								class:is-leader={(s2?.totalUnlocked ?? 0) > (s1?.totalUnlocked ?? 0)}
+							>
+								{s2?.totalUnlocked ?? '?'}
+							</span>
+						</div>
+					</div>
+
+					<div class="duel-cell">
+						<span class="duel-label">{$i18n.t('compare.recordDay')}</span>
+						<div class="duel-values tabular-nums">
+							<span
+								class="duel-v1"
+								class:is-leader={(s1?.maxAchievementsInDay ?? 0) >= (s2?.maxAchievementsInDay ?? 0)}
+							>
+								{s1?.maxAchievementsInDay ?? '?'}
+							</span>
+							<span class="duel-vs">{$i18n.t('compare.vsShort')}</span>
+							<span
+								class="duel-v2"
+								class:is-leader={(s2?.maxAchievementsInDay ?? 0) > (s1?.maxAchievementsInDay ?? 0)}
+							>
+								{s2?.maxAchievementsInDay ?? '?'}
+							</span>
+						</div>
+					</div>
+
+					<div class="duel-cell">
+						<span class="duel-label">{$i18n.t('compare.recordWeek')}</span>
+						<div class="duel-values tabular-nums">
+							<span
+								class="duel-v1"
+								class:is-leader={(s1?.maxAchievementsInWeek ?? 0) >=
+									(s2?.maxAchievementsInWeek ?? 0)}
+							>
+								{s1?.maxAchievementsInWeek ?? '?'}
+							</span>
+							<span class="duel-vs">{$i18n.t('compare.vsShort')}</span>
+							<span
+								class="duel-v2"
+								class:is-leader={(s2?.maxAchievementsInWeek ?? 0) >
+									(s1?.maxAchievementsInWeek ?? 0)}
+							>
+								{s2?.maxAchievementsInWeek ?? '?'}
+							</span>
+						</div>
+					</div>
+
+					<div class="duel-cell">
+						<span class="duel-label">{$i18n.t('compare.remaining')}</span>
+						<div class="duel-values tabular-nums">
+							<span
+								class="duel-v1"
+								class:is-leader={(s1?.totalRemaining ?? 0) <= (s2?.totalRemaining ?? 0)}
+							>
+								{s1?.totalRemaining ?? '?'}
+							</span>
+							<span class="duel-vs">{$i18n.t('compare.vsShort')}</span>
+							<span
+								class="duel-v2"
+								class:is-leader={(s2?.totalRemaining ?? 0) < (s1?.totalRemaining ?? 0)}
+							>
+								{s2?.totalRemaining ?? '?'}
+							</span>
+						</div>
+					</div>
+
+					<div class="duel-cell is-wide">
+						<span class="duel-label">{$i18n.t('compare.rarestUnlocked')}</span>
+						<div class="rarest-duel">
+							<div class="rarest-side">
+								<span class="player-dot p1" aria-hidden="true"></span>
+								{#if s1?.rarestAchievement}
+									<span class="rarest-name">{s1.rarestAchievement.name}</span>
+									<span class="rarity-metric tabular-nums">
+										<span
+											class="rarity-dot"
+											style:background={getRarityCssVar(getRarityTier7(s1.rarestAchievement.pct))}
+											aria-hidden="true"
+										></span>
+										<span>{s1.rarestAchievement.pct}%</span>
+									</span>
+								{:else}
+									<span class="rarest-na">{$i18n.t('compare.na')}</span>
+								{/if}
+							</div>
+
+							<span class="rarest-sep">{$i18n.t('compare.against')}</span>
+
+							<div class="rarest-side">
+								<span class="player-dot p2" aria-hidden="true"></span>
+								{#if s2?.rarestAchievement}
+									<span class="rarest-name">{s2.rarestAchievement.name}</span>
+									<span class="rarity-metric tabular-nums">
+										<span
+											class="rarity-dot"
+											style:background={getRarityCssVar(getRarityTier7(s2.rarestAchievement.pct))}
+											aria-hidden="true"
+										></span>
+										<span>{s2.rarestAchievement.pct}%</span>
+									</span>
+								{:else}
+									<span class="rarest-na">{$i18n.t('compare.na')}</span>
+								{/if}
+							</div>
+						</div>
+					</div>
+				</div>
 			</BentoCard>
-		{/if}
+
+			{#if commonGames.length > 0}
+				<BentoCard title={$i18n.t('compare.commonGamesComparison')}>
+					{#snippet headerRight()}
+						<div class="legend">
+							<span class="legend-item">
+								<span class="legend-swatch p1" aria-hidden="true"></span>
+								<span class="legend-name">{p1Name}</span>
+							</span>
+							<span class="legend-item">
+								<span class="legend-swatch p2" aria-hidden="true"></span>
+								<span class="legend-name">{p2Name}</span>
+							</span>
+						</div>
+					{/snippet}
+
+					<div class="common-grid">
+						{#each commonGames as game (game.id)}
+							{@const g1 = getGameStats(profile1, game.id)}
+							{@const g2 = getGameStats(profile2, game.id)}
+							<div class="common-card">
+								<div class="common-head">
+									<img
+										src={getGameIconUrl(game)}
+										alt=""
+										class="common-icon"
+										loading="lazy"
+										decoding="async"
+										onerror={(e) => {
+											const t = e.currentTarget as HTMLImageElement;
+											if (game.steam_id && !t.src.includes('header.jpg')) {
+												t.src = `https://cdn.cloudflare.steamstatic.com/steam/apps/${game.steam_id}/header.jpg`;
+											}
+										}}
+									/>
+									<span class="common-title">{game.name}</span>
+								</div>
+
+								<div class="bars-stack">
+									<div class="bar-row">
+										<div class="bar-track">
+											<div class="bar-fill p1" style:width="{g1.pct}%"></div>
+										</div>
+										<div class="bar-meta tabular-nums">
+											<span class="bar-fraction">{g1.unlocked}/{g1.total}</span>
+											<span class="bar-pct is-p1">{g1.pct}%</span>
+										</div>
+									</div>
+
+									<div class="bar-row">
+										<div class="bar-track">
+											<div class="bar-fill p2" style:width="{g2.pct}%"></div>
+										</div>
+										<div class="bar-meta tabular-nums">
+											<span class="bar-fraction">{g2.unlocked}/{g2.total}</span>
+											<span class="bar-pct">{g2.pct}%</span>
+										</div>
+									</div>
+								</div>
+							</div>
+						{/each}
+					</div>
+				</BentoCard>
+			{:else}
+				<BentoCard>
+					<p class="empty-copy">{$i18n.t('compare.noCommonGames')}</p>
+				</BentoCard>
+			{/if}
+		</div>
 	{:else}
 		<BentoCard>
 			<div class="empty-compare">
@@ -987,6 +994,7 @@
 		align-items: center;
 		justify-content: center;
 		pointer-events: none;
+		animation: fadeIn 150ms var(--ease-out);
 	}
 
 	.drop-overlay-box {
@@ -996,12 +1004,13 @@
 		gap: 12px;
 		padding: 32px 48px;
 		border-radius: var(--radius-xl);
-		border: 1px dashed rgba(255, 255, 255, 0.35);
+		border: 1px dashed var(--accent-border);
 		background: var(--bg-surface);
 		color: var(--text-primary);
 		font-size: 15px;
 		font-weight: 600;
 		box-shadow: var(--shadow-modal);
+		animation: popIn 200ms var(--ease-spring);
 	}
 
 	/* ── Mode Switch & Input Controls ── */
@@ -1016,6 +1025,23 @@
 		display: flex;
 		justify-content: center;
 		max-width: 100%;
+	}
+
+	.mode-panel {
+		width: 100%;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 14px;
+		animation: panelIn 200ms var(--ease-out);
+	}
+
+	.results-stack {
+		display: flex;
+		flex-direction: column;
+		gap: 20px;
+		min-width: 0;
+		animation: panelIn 240ms var(--ease-out);
 	}
 
 	.steam-form {
@@ -1046,12 +1072,8 @@
 	}
 
 	.steam-input:focus {
-		border-color: rgba(255, 255, 255, 0.28);
+		border-color: var(--accent-border);
 		background: var(--bg-surface-elevated);
-	}
-
-	:global([data-theme='light']) .steam-input:focus {
-		border-color: rgba(24, 24, 27, 0.32);
 	}
 
 	.steam-submit-btn {
@@ -1070,11 +1092,14 @@
 		white-space: nowrap;
 		cursor: pointer;
 		flex-shrink: 0;
-		transition: opacity 0.16s var(--ease-out);
+		transition:
+			opacity 0.16s var(--ease-out),
+			transform 0.16s var(--ease-out);
 	}
 
 	.steam-submit-btn:hover:not(:disabled) {
-		opacity: 0.9;
+		opacity: 0.92;
+		transform: translateY(-1px);
 	}
 
 	.steam-submit-btn:disabled {
@@ -1086,7 +1111,7 @@
 		width: 13px;
 		height: 13px;
 		border-radius: 50%;
-		border: 2px solid rgba(27, 27, 27, 0.28);
+		border: 2px solid color-mix(in srgb, var(--active-text) 28%, transparent);
 		border-top-color: var(--active-text);
 		animation: spin 0.75s linear infinite;
 	}
@@ -1137,12 +1162,14 @@
 		overflow: hidden;
 		transition:
 			border-color 0.16s var(--ease-out),
-			background 0.16s var(--ease-out);
+			background 0.16s var(--ease-out),
+			transform 0.16s var(--ease-out);
 	}
 
 	.friend-chip:hover {
 		border-color: var(--border-hover);
 		background: var(--bg-surface-elevated);
+		transform: translateY(-1px);
 	}
 
 	.friend-btn {
@@ -1221,11 +1248,14 @@
 		font-size: 13px;
 		font-weight: 600;
 		cursor: pointer;
-		transition: opacity 0.16s var(--ease-out);
+		transition:
+			opacity 0.16s var(--ease-out),
+			transform 0.16s var(--ease-out);
 	}
 
 	.upload-trigger:hover {
-		opacity: 0.9;
+		opacity: 0.92;
+		transform: translateY(-1px);
 	}
 
 	.drop-hint {
@@ -1255,12 +1285,15 @@
 		cursor: pointer;
 		transition:
 			background 0.16s var(--ease-out),
-			border-color 0.16s var(--ease-out);
+			border-color 0.16s var(--ease-out),
+			box-shadow 0.16s var(--ease-out),
+			transform 0.18s var(--ease-out);
 	}
 
 	.profile-slot:hover {
 		background: var(--bg-surface-elevated);
-		border-color: rgba(255, 255, 255, 0.24);
+		border-color: var(--accent-border);
+		transform: translateY(-2px);
 	}
 
 	.profile-slot.is-loaded {
@@ -1271,8 +1304,9 @@
 
 	.profile-slot.is-drag-target {
 		border-style: solid;
-		border-color: var(--active-bg);
-		background: var(--bg-surface-elevated);
+		border-color: var(--accent);
+		background: var(--accent-soft);
+		box-shadow: 0 0 0 1px var(--accent-border);
 	}
 
 	.profile-loaded {
@@ -1371,7 +1405,7 @@
 
 	.player-dot.p1,
 	.legend-swatch.p1 {
-		background: var(--active-bg);
+		background: var(--accent);
 	}
 
 	.player-dot.p2,
@@ -1440,12 +1474,14 @@
 		transition:
 			background 0.16s var(--ease-out),
 			border-color 0.16s var(--ease-out),
-			color 0.16s var(--ease-out);
+			color 0.16s var(--ease-out),
+			transform 0.16s var(--ease-out);
 	}
 
 	.reset-btn:hover {
 		border-color: var(--border-hover);
 		color: var(--text-primary);
+		transform: translateY(-1px);
 	}
 
 	/* ── Stat Duel Grid ── */
@@ -1464,6 +1500,14 @@
 		flex-direction: column;
 		gap: 8px;
 		min-width: 0;
+		transition:
+			border-color 0.16s var(--ease-out),
+			transform 0.18s var(--ease-out);
+	}
+
+	.duel-cell:hover {
+		border-color: var(--border-hover);
+		transform: translateY(-1px);
 	}
 
 	.duel-cell.is-wide {
@@ -1601,6 +1645,16 @@
 		flex-direction: column;
 		gap: 12px;
 		min-width: 0;
+		transition:
+			border-color 0.16s var(--ease-out),
+			background 0.16s var(--ease-out),
+			transform 0.18s var(--ease-out);
+	}
+
+	.common-card:hover {
+		border-color: var(--border-hover);
+		background: var(--bg-surface-elevated);
+		transform: translateY(-2px);
 	}
 
 	.common-head {
@@ -1655,7 +1709,7 @@
 	}
 
 	.bar-fill.p1 {
-		background: var(--active-bg);
+		background: var(--accent);
 	}
 
 	.bar-fill.p2 {
@@ -1708,9 +1762,50 @@
 		text-align: center;
 	}
 
+	@keyframes fadeIn {
+		from {
+			opacity: 0;
+		}
+		to {
+			opacity: 1;
+		}
+	}
+
+	@keyframes popIn {
+		from {
+			opacity: 0;
+			transform: scale(0.95) translateY(6px);
+		}
+		to {
+			opacity: 1;
+			transform: scale(1) translateY(0);
+		}
+	}
+
+	@keyframes panelIn {
+		from {
+			opacity: 0;
+			transform: translateY(6px);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0);
+		}
+	}
+
 	@keyframes spin {
 		to {
 			transform: rotate(360deg);
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.drop-overlay,
+		.drop-overlay-box,
+		.mode-panel,
+		.results-stack,
+		.btn-spinner {
+			animation: none;
 		}
 	}
 
