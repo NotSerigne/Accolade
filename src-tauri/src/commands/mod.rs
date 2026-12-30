@@ -111,6 +111,122 @@ pub async fn get_achievements(
     Ok(achs)
 }
 
+fn wait_for_games_cache(state: &AppState) {
+    let (lock, cvar) = &state.games_cache_loaded;
+    if let Ok(guard) = lock.lock() {
+        if !*guard {
+            let _ = cvar.wait_timeout_while(guard, std::time::Duration::from_secs(2), |&mut done| {
+                !done
+            });
+        }
+    }
+}
+
+fn mark_games_cache_loaded(state: &AppState) {
+    let (lock, cvar) = &state.games_cache_loaded;
+    if let Ok(mut loaded) = lock.lock() {
+        *loaded = true;
+        cvar.notify_all();
+    }
+}
+
+#[tauri::command]
+pub async fn get_achievements_by_id(
+    game_id: String,
+    state: tauri::State<'_, AppState>,
+    app_handle: tauri::AppHandle,
+) -> Result<Vec<Achievement>, String> {
+    wait_for_games_cache(&state);
+
+    let game = state
+        .games
+        .lock()
+        .map_err(|_| "Impossible de verrouiller les jeux".to_string())?
+        .iter()
+        .find(|g| g.id == game_id)
+        .cloned()
+        .ok_or_else(|| format!("Game not found: {}", game_id))?;
+
+    let is_steam = matches!(
+        game.source,
+        crate::achievements::models::SourceType::Emulator(Emulator::Steam)
+    );
+
+    if is_steam
+        && !game.achievements.is_empty()
+        && !crate::needs_achievement_schema_refresh(&game.achievements, &game.achievements)
+    {
+        let mut achs = game.achievements;
+        let user_data = load_user_data(&app_handle);
+        apply_manual_overrides_to_list(&game_id, &mut achs, &user_data);
+        return Ok(achs);
+    }
+
+    let steam_id = game.steam_id;
+    let fallback_schema = game.achievements.clone();
+    let mut achs = match game.source {
+        crate::achievements::models::SourceType::Emulator(Emulator::Steam) => Vec::new(),
+        crate::achievements::models::SourceType::Emulator(_) => {
+            tauri::async_runtime::spawn_blocking(move || crate::achievements::match_emulator(game))
+                .await
+                .map_err(|e| e.to_string())?
+        }
+        crate::achievements::models::SourceType::RetroAchievements => {
+            crate::achievements::get_achievements_for_game(game, &state).await
+        }
+        crate::achievements::models::SourceType::Custom => game.achievements,
+    };
+
+    if let Some(sid) = steam_id.filter(|&id| id > 0) {
+        let stored_schema = state
+            .games
+            .lock()
+            .ok()
+            .and_then(|gs| {
+                gs.iter()
+                    .find(|g| g.id == game_id)
+                    .map(|g| g.achievements.clone())
+            })
+            .unwrap_or(fallback_schema);
+
+        if crate::needs_achievement_schema_refresh(&stored_schema, &achs)
+            || (is_steam && stored_schema.is_empty())
+        {
+            log::info!(
+                "[get_achievements_by_id] New or icon-missing achievements detected for '{}' (AppID {}) — refreshing Steam schema",
+                game_id,
+                sid
+            );
+            let (refreshed, refreshed_groups) =
+                crate::refresh_game_achievements_schema(&app_handle, sid).await;
+            let base_schema = if !refreshed.is_empty() {
+                refreshed
+            } else {
+                stored_schema
+            };
+            achs = crate::merge_schema_with_local(base_schema, &achs);
+            if let Ok(mut gs) = state.games.lock() {
+                if let Some(stored_game) = gs.iter_mut().find(|g| g.id == game_id) {
+                    stored_game.achievements = achs.clone();
+                    stored_game.achievements_total = achs.len() as u32;
+                    if !refreshed_groups.is_empty() {
+                        stored_game.achievement_groups = refreshed_groups;
+                    } else if stored_game.achievement_groups.is_empty() {
+                        stored_game.achievement_groups =
+                            crate::achievements::stats_schema::schema_groups_for_app(sid);
+                    }
+                }
+            }
+        } else if !stored_schema.is_empty() {
+            achs = crate::merge_schema_with_local(stored_schema, &achs);
+        }
+    }
+
+    let user_data = load_user_data(&app_handle);
+    apply_manual_overrides_to_list(&game_id, &mut achs, &user_data);
+    Ok(achs)
+}
+
 fn enrich_games_with_user_data(games: &mut [Game], user_data: &UserData) {
     for game in games.iter_mut() {
         game.is_favorite = user_data.favorites.contains(&game.id);
@@ -208,6 +324,7 @@ pub fn remove_game_tag(
 
 #[tauri::command]
 pub fn get_all_games(state: tauri::State<'_, AppState>, app_handle: tauri::AppHandle) -> Vec<Game> {
+    wait_for_games_cache(&state);
     let user_data = load_user_data(&app_handle);
     let mut games = state
         .games
@@ -803,6 +920,7 @@ pub(crate) async fn sync_steam_metadata(
         *lang = language.clone();
     }
 
+    wait_for_games_cache(&state);
     let mut cloned_games: Vec<Game> = {
         let gs = state
             .games
@@ -1060,6 +1178,8 @@ pub(crate) async fn sync_steam_metadata(
         *games = filtered_games.clone();
         log::info!("[sync] State updated with {} games", games.len());
     }
+    mark_games_cache_loaded(&state);
+    crate::save_games_cache_async(&app_handle, filtered_games.clone());
 
     log::info!("[sync] Done — returning {} games", filtered_games.len());
     Ok(filtered_games)
@@ -1114,8 +1234,12 @@ pub async fn capture_manual_screenshot(app_handle: tauri::AppHandle) -> Result<S
 }
 
 #[tauri::command]
-pub fn get_screenshots(app_handle: tauri::AppHandle) -> Vec<crate::screenshots::ScreenshotInfo> {
-    crate::screenshots::list_screenshots(&app_handle)
+pub async fn get_screenshots(
+    app_handle: tauri::AppHandle,
+) -> Result<Vec<crate::screenshots::ScreenshotInfo>, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::screenshots::list_screenshots(&app_handle))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1124,6 +1248,7 @@ pub fn delete_screenshot(app_handle: tauri::AppHandle, filename: String) -> Resu
     path.push(filename);
     if path.exists() {
         std::fs::remove_file(path).map_err(|e| e.to_string())?;
+        crate::screenshots::invalidate_cache();
     }
     Ok(())
 }
@@ -1522,6 +1647,21 @@ pub fn restore_backup_zip(app_handle: tauri::AppHandle, zip_path: String) -> Res
                     restored_files += 1;
                 }
             }
+        }
+    }
+
+    crate::user_data::invalidate_cache();
+    crate::hltb::invalidate_cache();
+    crate::invalidate_appdetails_cache();
+    crate::invalidate_games_cache(&app_handle);
+
+    if let Some(state) = app_handle.try_state::<AppState>() {
+        let user_data = load_user_data(&app_handle);
+        if let Ok(mut games) = state.games.lock() {
+            for game in games.iter_mut() {
+                game.tags.clear();
+            }
+            enrich_games_with_user_data(&mut games, &user_data);
         }
     }
 

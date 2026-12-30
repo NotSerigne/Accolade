@@ -2,8 +2,22 @@ use serde::Serialize;
 use std::fs;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager, Runtime};
+
+type ScreenshotsCacheEntry = (PathBuf, Option<SystemTime>, Vec<ScreenshotInfo>);
+static SCREENSHOTS_CACHE: OnceLock<Mutex<Option<ScreenshotsCacheEntry>>> = OnceLock::new();
+
+fn screenshots_cache() -> &'static Mutex<Option<ScreenshotsCacheEntry>> {
+    SCREENSHOTS_CACHE.get_or_init(|| Mutex::new(None))
+}
+
+pub fn invalidate_cache() {
+    if let Some(cache) = SCREENSHOTS_CACHE.get() {
+        *cache.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
 
 #[derive(Serialize, Clone)]
 pub struct ScreenshotInfo {
@@ -183,6 +197,7 @@ pub fn capture_screenshot<R: Runtime>(
 
     match capture_with_wgc(&path) {
         Ok(()) => {
+            invalidate_cache();
             log::info!("[screenshot] WGC capture saved: {}", filename);
             return Ok(filename);
         }
@@ -193,15 +208,27 @@ pub fn capture_screenshot<R: Runtime>(
         log::error!("[screenshot] {}", e);
         e
     })?;
+    invalidate_cache();
     log::info!("[screenshot] Saved: {}", filename);
     Ok(filename)
 }
 
 pub fn list_screenshots<R: Runtime>(app_handle: &AppHandle<R>) -> Vec<ScreenshotInfo> {
     let dir = get_screenshots_dir(app_handle);
+    let dir_mtime = fs::metadata(&dir).ok().and_then(|m| m.modified().ok());
+    if let Some((cached_dir, cached_mtime, cached_list)) = screenshots_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+    {
+        if cached_dir == &dir && *cached_mtime == dir_mtime && dir_mtime.is_some() {
+            return cached_list.clone();
+        }
+    }
+
     let mut list = Vec::new();
 
-    if let Ok(entries) = fs::read_dir(dir) {
+    if let Ok(entries) = fs::read_dir(&dir) {
         for entry in entries.flatten() {
             let path = entry.path();
             let ext = path
@@ -281,5 +308,7 @@ pub fn list_screenshots<R: Runtime>(app_handle: &AppHandle<R>) -> Vec<Screenshot
 
     // Sort by timestamp descending
     list.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
+    *screenshots_cache().lock().unwrap_or_else(|e| e.into_inner()) =
+        Some((dir, dir_mtime, list.clone()));
     list
 }

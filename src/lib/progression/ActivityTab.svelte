@@ -2,13 +2,12 @@
 	// src/lib/progression/ActivityTab.svelte
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { SvelteDate, SvelteMap, SvelteSet } from 'svelte/reactivity';
+	import { SvelteDate, SvelteSet } from 'svelte/reactivity';
 	import BentoCard from '$lib/components/BentoCard.svelte';
 	import FilterPills, { type FilterPillItem } from '$lib/components/FilterPills.svelte';
 	import {
 		games,
-		computeGameProgress,
-		getGameCompletionPct,
+		librarySummary,
 		getGameIconUrl,
 		totalUnlockedAchievements,
 		totalPlaytimeSeconds,
@@ -18,8 +17,15 @@
 	} from '$lib/stores/Games.js';
 	import { selectedGameId } from '$lib/stores/selectedGame.js';
 	import { i18n } from '$lib/stores/i18n.js';
+	import { formatMediumDate, formatDateTime } from '$lib/utils/dateFormat.js';
+	import {
+		buildDayAchievementMap,
+		buildHeatmapGrid,
+		buildCumulativePoints,
+		type ActivityTimeframe
+	} from '$lib/utils/progressionMetrics.js';
 
-	type Timeframe = 'all' | '1y' | '6m' | '1m' | '1w';
+	type Timeframe = ActivityTimeframe;
 	type BreakdownMode = 'playtime' | 'achievements';
 
 	const TIMEFRAME_PILL_LABELS: Record<string, Record<Timeframe, string>> = {
@@ -89,26 +95,31 @@
 		return `${trimmed.slice(0, Math.max(1, maxChars - 1)).trimEnd()}…`;
 	}
 
+	function formatCellDate(date: Date): string {
+		return formatMediumDate(Math.floor(date.getTime() / 1000), $i18n.locale);
+	}
+
 	// --- Shared derived game & unlocked data ---
 	let gameProgressList = $derived(
-		$games.map((game) => ({
-			game,
-			progress: computeGameProgress(game.achievements ?? [], game.achievement_groups)
-		}))
+		$games
+			.map((game) => {
+				const stats = $librarySummary.statsById.get(game.id);
+				return stats ? { game, stats, progress: stats.progress } : null;
+			})
+			.filter((entry): entry is NonNullable<typeof entry> => entry !== null)
 	);
+
+	// Decoupled from timeframe so clicking timeframe pills never rebuilds the day map (<2ms)
+	let dayMap = $derived(buildDayAchievementMap($games, $librarySummary.statsById));
 
 	let allUnlockedAchievements = $derived.by(() => {
 		const list: Array<Achievement & { gameName: string }> = [];
-		for (const { game, progress } of gameProgressList) {
-			for (const section of progress.sections) {
-				for (const ach of section.achievements) {
-					if (ach.unlocked) {
-						list.push({ ...ach, gameName: game.name });
-					}
-				}
+		for (const bucket of dayMap.values()) {
+			for (const ach of bucket.achievements) {
+				list.push(ach);
 			}
 		}
-		return list.sort((a, b) => (b.unlocked_time ?? 0) - (a.unlocked_time ?? 0));
+		return list;
 	});
 
 	// --- Active time window bounds ---
@@ -143,106 +154,11 @@
 		if (timeframe === 'all') {
 			return $i18n.t('stats.fullHistory');
 		}
-		const fmt = (d: SvelteDate) =>
-			d.toLocaleDateString($i18n.locale, {
-				day: 'numeric',
-				month: 'short',
-				year: timeframe === '1y' || timeframe === '6m' ? 'numeric' : undefined
-			});
-		return `${fmt(windowBounds.start)} – ${fmt(windowBounds.end)}`;
+		return `${formatMediumDate(windowBounds.startSec, $i18n.locale)} – ${formatMediumDate(windowBounds.endSec, $i18n.locale)}`;
 	});
 
 	// --- 52-week Heatmap ---
-	function toLocalDateKey(date: SvelteDate | Date): string {
-		return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
-			date.getDate()
-		).padStart(2, '0')}`;
-	}
-
-	let heatmapData = $derived.by(() => {
-		const unlocked = allUnlockedAchievements;
-		const anchor = new SvelteDate();
-
-		if (timeframe === '1y') {
-			anchor.setFullYear(anchor.getFullYear() - currentWindowOffset);
-		} else if (timeframe === '6m') {
-			anchor.setMonth(anchor.getMonth() - currentWindowOffset * 6);
-		} else if (timeframe === '1m') {
-			anchor.setMonth(anchor.getMonth() - currentWindowOffset);
-		} else if (timeframe === '1w') {
-			anchor.setDate(anchor.getDate() - currentWindowOffset * 7);
-		}
-		anchor.setHours(23, 59, 59, 999);
-
-		const lastSunday = new SvelteDate(anchor.getTime());
-		lastSunday.setDate(anchor.getDate() - anchor.getDay());
-
-		const startDate = new SvelteDate(lastSunday.getTime());
-		startDate.setDate(lastSunday.getDate() - 51 * 7);
-		startDate.setHours(0, 0, 0, 0);
-
-		const dayMap = new SvelteMap<
-			string,
-			{ count: number; achievements: Array<Achievement & { gameName: string }> }
-		>();
-		for (const a of unlocked) {
-			if (!a.unlocked_time) continue;
-			const d = new SvelteDate(a.unlocked_time * 1000);
-			if (Number.isNaN(d.getTime())) continue;
-			const key = toLocalDateKey(d);
-			let bucket = dayMap.get(key);
-			if (!bucket) {
-				bucket = { count: 0, achievements: [] };
-				dayMap.set(key, bucket);
-			}
-			bucket.count++;
-			bucket.achievements.push(a);
-		}
-
-		const actualNowMs = Date.now();
-		const grid: Array<
-			Array<{
-				date: SvelteDate;
-				key: string;
-				count: number;
-				level: 0 | 1 | 2 | 3 | 4;
-				achievements: Array<Achievement & { gameName: string }>;
-				isFuture: boolean;
-			}>
-		> = [];
-		let totalInGrid = 0;
-
-		for (let w = 0; w < 52; w++) {
-			const col = [];
-			for (let d = 0; d < 7; d++) {
-				const date = new SvelteDate(startDate.getTime());
-				date.setDate(startDate.getDate() + w * 7 + d);
-				const key = toLocalDateKey(date);
-				const dayData = dayMap.get(key) ?? { count: 0, achievements: [] };
-				const isFuture = date.getTime() > actualNowMs;
-				const count = isFuture ? 0 : dayData.count;
-				totalInGrid += count;
-
-				let level: 0 | 1 | 2 | 3 | 4 = 0;
-				if (count >= 7) level = 4;
-				else if (count >= 4) level = 3;
-				else if (count >= 2) level = 2;
-				else if (count >= 1) level = 1;
-
-				col.push({
-					date,
-					key,
-					count,
-					level,
-					achievements: isFuture ? [] : dayData.achievements,
-					isFuture
-				});
-			}
-			grid.push(col);
-		}
-
-		return { grid, totalInGrid };
-	});
+	let heatmapData = $derived(buildHeatmapGrid(dayMap, timeframe, currentWindowOffset));
 
 	let monthLabels = $derived([
 		$i18n.t('stats.month.jan'),
@@ -283,41 +199,17 @@
 		y: number;
 		px: number;
 		py: number;
-		date: SvelteDate;
 		count: number;
 	}
 
-	let cumulativeRaw = $derived.by(() => {
-		const sorted = [...allUnlockedAchievements]
-			.filter((a) => (a.unlocked_time ?? 0) > 0)
-			.sort((a, b) => (a.unlocked_time ?? 0) - (b.unlocked_time ?? 0));
-		if (sorted.length === 0) return { points: [] as Array<{ x: number; y: number }>, gained: 0 };
-
-		let running = 0;
-		const fullHistory: Array<{ x: number; y: number }> = [];
-		for (const a of sorted) {
-			running++;
-			fullHistory.push({ x: a.unlocked_time ?? 0, y: running });
-		}
-
-		if (timeframe === 'all') {
-			const nowSec = Math.floor(Date.now() / 1000);
-			if (fullHistory[fullHistory.length - 1].x < nowSec) {
-				fullHistory.push({ x: nowSec, y: running });
-			}
-			return { points: fullHistory, gained: running };
-		}
-
-		const { startSec, endSec } = windowBounds;
-		const inWindow = fullHistory.filter((p) => p.x >= startSec && p.x <= endSec);
-		const countAtStart = fullHistory.filter((p) => p.x < startSec).length;
-		const endCount = inWindow.length > 0 ? inWindow[inWindow.length - 1].y : countAtStart;
-
-		return {
-			points: [{ x: startSec, y: countAtStart }, ...inWindow, { x: endSec, y: endCount }],
-			gained: Math.max(0, endCount - countAtStart)
-		};
-	});
+	let cumulativeRaw = $derived(
+		buildCumulativePoints(
+			allUnlockedAchievements,
+			timeframe,
+			windowBounds.startSec,
+			windowBounds.endSec
+		)
+	);
 
 	let curveChart = $derived.by(() => {
 		const width = Math.max(320, curveContainerWidth || 760);
@@ -373,7 +265,6 @@
 				y: p.y,
 				px: Number.isFinite(px) ? px : pad.left,
 				py: Number.isFinite(py) ? py : pad.top + plotH,
-				date: new SvelteDate(p.x * 1000),
 				count: p.y
 			};
 		});
@@ -400,12 +291,7 @@
 		for (let i = 0; i < xTickCount; i++) {
 			const ratio = xTickCount === 1 ? 0 : i / (xTickCount - 1);
 			const ts = minX + ratio * xRange;
-			const d = new SvelteDate(ts * 1000);
-			const label = d.toLocaleDateString($i18n.locale, {
-				day: timeframe === '1w' || timeframe === '1m' ? 'numeric' : undefined,
-				month: 'short',
-				year: timeframe === 'all' || timeframe === '1y' ? '2-digit' : undefined
-			});
+			const label = formatMediumDate(ts, $i18n.locale);
 			xTicks.push({ label, px: pad.left + ratio * plotW });
 		}
 
@@ -432,13 +318,7 @@
 		const p = curveChart.points[nearestIdx];
 		showTooltip(
 			event,
-			p.date.toLocaleDateString($i18n.locale, {
-				day: 'numeric',
-				month: 'short',
-				year: 'numeric',
-				hour: '2-digit',
-				minute: '2-digit'
-			}),
+			formatDateTime(p.x, $i18n.locale),
 			$i18n.t('stats.cumulativeAchievements', { count: p.count })
 		);
 	}
@@ -464,14 +344,14 @@
 	}
 
 	let gameBreakdown = $derived.by(() => {
-		const raw = gameProgressList.map(({ game, progress }) => {
+		const raw = gameProgressList.map(({ game, stats, progress }) => {
 			const totalAll = game.achievements?.length ? progress.totalAll : game.achievements_total || 0;
 			return {
 				game,
 				playtimeSeconds: game.playtime_seconds ?? 0,
 				unlockedAll: progress.unlockedAll,
 				totalAll,
-				pct: getGameCompletionPct(game),
+				pct: stats.completionPct,
 				isPlatinum: progress.isPlatinum
 			};
 		});
@@ -710,20 +590,12 @@
 										class:is-future={cell.isFuture}
 										role="gridcell"
 										tabindex="-1"
-										aria-label={`${cell.date.toLocaleDateString($i18n.locale, {
-											day: 'numeric',
-											month: 'short',
-											year: 'numeric'
-										})}: ${$i18n.t('stats.achievementsCount', { count: cell.count })}`}
+										aria-label={`${formatCellDate(cell.date)}: ${$i18n.t('stats.achievementsCount', { count: cell.count })}`}
 										onmouseenter={(e) => {
 											if (cell.isFuture) return;
 											showTooltip(
 												e,
-												cell.date.toLocaleDateString($i18n.locale, {
-													day: 'numeric',
-													month: 'long',
-													year: 'numeric'
-												}),
+												formatCellDate(cell.date),
 												$i18n.t('stats.achievementsCount', { count: cell.count }),
 												'',
 												cell.achievements.map((a) => `${a.name} (${a.gameName})`)
@@ -733,11 +605,7 @@
 											if (cell.isFuture || !tooltip.show) return;
 											showTooltip(
 												e,
-												cell.date.toLocaleDateString($i18n.locale, {
-													day: 'numeric',
-													month: 'long',
-													year: 'numeric'
-												}),
+												formatCellDate(cell.date),
 												$i18n.t('stats.achievementsCount', { count: cell.count }),
 												'',
 												cell.achievements.map((a) => `${a.name} (${a.gameName})`)

@@ -86,9 +86,41 @@ fn get_cache_path(app_handle: &AppHandle) -> PathBuf {
     path
 }
 
+static HLTB_IO_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+static HLTB_MEMORY_CACHE: OnceLock<Mutex<Option<(PathBuf, HashMap<String, HltbData>)>>> =
+    OnceLock::new();
+
+fn hltb_io_lock() -> std::sync::MutexGuard<'static, ()> {
+    HLTB_IO_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+fn hltb_memory_cache() -> &'static Mutex<Option<(PathBuf, HashMap<String, HltbData>)>> {
+    HLTB_MEMORY_CACHE.get_or_init(|| Mutex::new(None))
+}
+
+pub fn invalidate_cache() {
+    let _io = hltb_io_lock();
+    *hltb_memory_cache().lock().unwrap_or_else(|e| e.into_inner()) = None;
+    if let Some(neg) = NEGATIVE_HLTB_CACHE.get() {
+        neg.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+}
+
 pub fn load_hltb_cache(app_handle: &AppHandle) -> HashMap<String, HltbData> {
+    let _io = hltb_io_lock();
     let path = get_cache_path(app_handle);
-    if let Ok(content) = fs::read_to_string(path) {
+    {
+        let guard = hltb_memory_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((cached_path, data)) = guard.as_ref() {
+            if cached_path == &path {
+                return data.clone();
+            }
+        }
+    }
+    let parsed = if let Ok(content) = fs::read_to_string(&path) {
         let mut parsed: HashMap<String, HltbData> =
             serde_json::from_str(&content).unwrap_or_default();
         // Discard inaccurate legacy SteamSpy entries so games are re-fetched from HLTB
@@ -96,18 +128,39 @@ pub fn load_hltb_cache(app_handle: &AppHandle) -> HashMap<String, HltbData> {
         parsed
     } else {
         HashMap::new()
-    }
+    };
+    *hltb_memory_cache().lock().unwrap_or_else(|e| e.into_inner()) =
+        Some((path, parsed.clone()));
+    parsed
 }
 
 pub fn save_hltb_cache(app_handle: &AppHandle, cache: &HashMap<String, HltbData>) {
+    let _io = hltb_io_lock();
     // Never persist failed ("none") entries lacking times so hltb_cache.json is never poisoned
-    let filtered: HashMap<&String, &HltbData> = cache
+    let filtered: HashMap<String, HltbData> = cache
         .iter()
         .filter(|(_, v)| v.source != "none" || v.has_any_time())
+        .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     let path = get_cache_path(app_handle);
-    if let Ok(content) = serde_json::to_string_pretty(&filtered) {
-        let _ = fs::write(path, content);
+    *hltb_memory_cache().lock().unwrap_or_else(|e| e.into_inner()) =
+        Some((path.clone(), filtered.clone()));
+    if let Ok(content) = serde_json::to_string(&filtered) {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            let _ = fs::create_dir_all(parent);
+        }
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("hltb_cache.json");
+        let tmp_path = path.with_file_name(format!("{}.tmp.{}", file_name, std::process::id()));
+        if fs::write(&tmp_path, content).is_ok() {
+            if fs::rename(&tmp_path, &path).is_err() {
+                let _ = fs::remove_file(&tmp_path);
+            }
+        } else {
+            let _ = fs::remove_file(&tmp_path);
+        }
     }
 }
 
@@ -827,7 +880,7 @@ pub async fn get_hltb_data(
     force_refresh: Option<bool>,
 ) -> Result<HltbData, String> {
     let force = force_refresh.unwrap_or(false);
-    let mut cache = load_hltb_cache(&app_handle);
+    let cache = load_hltb_cache(&app_handle);
 
     if !force {
         if let Some(existing) = cache.get(&game_id) {
@@ -874,12 +927,14 @@ pub async fn get_hltb_data(
         {
             neg.remove(&game_id);
         }
+        let mut cache = load_hltb_cache(&app_handle);
         cache.insert(game_id, data.clone());
         save_hltb_cache(&app_handle, &cache);
         return Ok(data);
     }
 
     // Preserve previously cached custom or HLTB data if remote lookup fails
+    let mut cache = load_hltb_cache(&app_handle);
     if let Some(existing) = cache.get(&game_id).cloned() {
         if existing.source == "custom"
             || (existing.source == "hltb"

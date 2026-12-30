@@ -2,8 +2,8 @@
 import { writable, derived, get } from 'svelte/store';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { settings } from './settings';
-import { isSyncing } from './ui';
+import { settings } from './settings.js';
+import { isSyncing } from './ui.js';
 import {
 	ACHIEVEMENT_TAG_KEYS,
 	normalizeAchievementTagKey,
@@ -16,7 +16,8 @@ import {
 	getRarityCssVar,
 	type AchievementTagKey,
 	type RarityTier7
-} from '../utils/achievementHelpers';
+} from '../utils/achievementHelpers.js';
+import { computeGameProgress, filterPublicGroups } from '../utils/progressionMetrics.js';
 
 export {
 	ACHIEVEMENT_TAG_KEYS,
@@ -28,6 +29,8 @@ export {
 	getRarityTier7,
 	getRarityTierIndex,
 	getRarityCssVar,
+	computeGameProgress,
+	filterPublicGroups,
 	type AchievementTagKey,
 	type RarityTier7
 };
@@ -210,152 +213,6 @@ export function getGameIconUrl(game: Game): string {
 	return getGameHeaderUrl(game);
 }
 
-export function filterPublicGroups(groups?: AchievementGroup[]): AchievementGroup[] {
-	if (!groups || groups.length === 0) return [];
-	return groups
-		.filter((g) => !g.developeronly && g.ispublic !== false)
-		.sort((a, b) => {
-			const orderDiff = (a.order ?? 0) - (b.order ?? 0);
-			if (orderDiff !== 0) return orderDiff;
-			return (a.groupid ?? 0) - (b.groupid ?? 0);
-		});
-}
-
-function resolveBaseGroupTitle(group: AchievementGroup, baseGameLabel: string): string {
-	const trimmed = group.localized_name?.trim() ?? '';
-	if (!trimmed) return baseGameLabel;
-	const lower = trimmed.toLowerCase();
-	if (lower === 'base game' || lower === 'jeu de base' || lower === baseGameLabel.toLowerCase()) {
-		return baseGameLabel;
-	}
-	return trimmed;
-}
-
-export function computeGameProgress(
-	achievements: Achievement[],
-	groups?: AchievementGroup[],
-	baseGameLabel = 'Base Game'
-): GameProgressSummary {
-	const groupMap = new Map<number, AchievementGroup>();
-	for (const g of groups ?? []) {
-		groupMap.set(g.groupid, g);
-	}
-
-	const publicGroups = filterPublicGroups(groups);
-	const publicGroupMap = new Map<number, AchievementGroup>();
-	for (const g of publicGroups) {
-		publicGroupMap.set(g.groupid, g);
-	}
-
-	const hasDlc = publicGroups.some((g) => (g.dlcappid ?? 0) !== 0);
-
-	const defaultBaseSection: AchievementSetSection = {
-		id: 'base-default',
-		groupid: 0,
-		title: baseGameLabel,
-		isDlc: false,
-		dlcappid: 0,
-		archived: false,
-		unlocked: 0,
-		total: 0,
-		pct: 0,
-		achievements: []
-	};
-
-	const groupSections = new Map<number, AchievementSetSection>();
-	for (const g of publicGroups) {
-		const isDlc = (g.dlcappid ?? 0) !== 0;
-		const title = isDlc
-			? g.localized_name?.trim() || `DLC #${g.dlcappid}`
-			: resolveBaseGroupTitle(g, baseGameLabel);
-		groupSections.set(g.groupid, {
-			id: `group-${g.groupid}`,
-			groupid: g.groupid,
-			title,
-			isDlc,
-			dlcappid: g.dlcappid ?? 0,
-			archived: Boolean(g.archived),
-			unlocked: 0,
-			total: 0,
-			pct: 0,
-			achievements: []
-		});
-	}
-
-	let unlockedBase = 0;
-	let totalBase = 0;
-	let unlockedAll = 0;
-	let totalAll = 0;
-
-	for (const ach of achievements) {
-		const gid = ach.groupid ?? 0;
-		const mappedGroup = groupMap.get(gid);
-		if (
-			gid !== 0 &&
-			mappedGroup &&
-			(mappedGroup.developeronly === true || mappedGroup.ispublic === false)
-		) {
-			continue;
-		}
-
-		const publicGroup = publicGroupMap.get(gid);
-		const isDlc = Boolean(publicGroup && (publicGroup.dlcappid ?? 0) !== 0);
-		const isArchived = Boolean(ach.archived || publicGroup?.archived);
-		const targetSection = publicGroup
-			? groupSections.get(publicGroup.groupid)!
-			: defaultBaseSection;
-
-		targetSection.achievements.push(ach);
-
-		if (!(isArchived && !ach.unlocked)) {
-			totalAll += 1;
-			targetSection.total += 1;
-			if (!isDlc) totalBase += 1;
-
-			if (ach.unlocked) {
-				unlockedAll += 1;
-				targetSection.unlocked += 1;
-				if (!isDlc) unlockedBase += 1;
-			}
-		}
-	}
-
-	const sections: AchievementSetSection[] = [];
-	const finalizeSection = (section: AchievementSetSection): void => {
-		if (section.achievements.length === 0) return;
-		section.pct = section.total > 0 ? (section.unlocked / section.total) * 100 : 0;
-		sections.push(section);
-	};
-
-	finalizeSection(defaultBaseSection);
-	for (const g of publicGroups) {
-		if ((g.dlcappid ?? 0) === 0) {
-			finalizeSection(groupSections.get(g.groupid)!);
-		}
-	}
-	for (const g of publicGroups) {
-		if ((g.dlcappid ?? 0) !== 0) {
-			finalizeSection(groupSections.get(g.groupid)!);
-		}
-	}
-
-	const platinumPct = totalBase > 0 ? (unlockedBase / totalBase) * 100 : 0;
-	const isPlatinum = totalBase > 0 && unlockedBase === totalBase;
-	const globalPct = totalAll > 0 ? (unlockedAll / totalAll) * 100 : 0;
-
-	return {
-		unlockedBase,
-		totalBase,
-		platinumPct,
-		isPlatinum,
-		unlockedAll,
-		totalAll,
-		globalPct,
-		hasDlc,
-		sections
-	};
-}
-
 export function getGameCompletionPct(game: Game): number {
 	const achs = game.achievements ?? [];
 	if (achs.length === 0) return 0;
@@ -446,44 +303,370 @@ export function calculateProfileRank(gamesList: Game[]): ProfileRankInfo {
 	};
 }
 
+export interface GameComputedStats {
+	progress: GameProgressSummary;
+	completionPct: number;
+	isPlatinum: boolean;
+	unlockedAll: number;
+	totalAll: number;
+	unlockedBase: number;
+	totalBase: number;
+	unlockedDisplay: number;
+	totalDisplay: number;
+	lastUnlockedTs: number;
+	hasAnyUnlock: boolean;
+	searchText: string;
+}
+
+export interface RecentAchievementEntry {
+	ach: Achievement;
+	gameId: string;
+	gameName: string;
+	fallbackIcon: string;
+}
+
+export interface LibrarySummary {
+	byId: Map<string, Game>;
+	bySteamId: Map<number, Game>;
+	statsById: Map<string, GameComputedStats>;
+	totalUnlockedAchievements: number;
+	totalCompletedGames: number;
+	totalPossibleAchievements: number;
+	totalPlaytimeSeconds: number;
+	profileRank: ProfileRankInfo;
+	rarityCounts: Record<RarityTier7, number>;
+	recentActivity: RecentAchievementEntry[];
+	recentlyPlayed: Game[];
+}
+
+function getPlatformSearchLabel(game: Game): string {
+	if (typeof game.source === 'object' && game.source) {
+		if (game.source.type === 'Emulator') {
+			return game.source.value || 'PC';
+		}
+		return game.source.type;
+	}
+	return 'PC';
+}
+
+function isSteamEmulatorGame(game: Game): boolean {
+	return (
+		typeof game.source === 'object' &&
+		game.source?.type === 'Emulator' &&
+		game.source.value?.toLowerCase() === 'steam'
+	);
+}
+
+function buildProfileRankFromScore(score: number): ProfileRankInfo {
+	const rawLevel = Math.floor(Math.sqrt(score / 100)) + 1;
+	const levelFloorXp = (rawLevel - 1) * (rawLevel - 1) * 100;
+	const levelCeilXp = rawLevel * rawLevel * 100;
+	const span = Math.max(1, levelCeilXp - levelFloorXp);
+	const currentLevelXp = score - levelFloorXp;
+	const progressPct = Math.min(100, Math.max(0, Math.round((currentLevelXp / span) * 100)));
+
+	return {
+		score,
+		level: rawLevel,
+		currentLevelXp,
+		nextLevelXp: span,
+		progressPct
+	};
+}
+
+function isTauriRuntime(): boolean {
+	return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+const RECENT_ACTIVITY_LIMIT = 12;
+
 export const games = writable<Game[]>([]);
 let achievementsSyncInitialized = false;
 let activeSyncPromise: Promise<void> | null = null;
 
-export const totalUnlockedAchievements = derived(games, ($games) => {
-	let count = 0;
-	for (let i = 0; i < $games.length; i++) {
-		const achs = $games[i].achievements;
-		if (!achs) continue;
-		count += computeGameProgress(achs, $games[i].achievement_groups).unlockedAll;
-	}
-	return count;
-});
+export const librarySummary = derived(games, ($games): LibrarySummary => {
+	const byId = new Map<string, Game>();
+	const bySteamId = new Map<number, Game>();
+	const statsById = new Map<string, GameComputedStats>();
+	const rarityCounts: Record<RarityTier7, number> = {
+		mythic: 0,
+		legendary: 0,
+		epic: 0,
+		'very-rare': 0,
+		rare: 0,
+		uncommon: 0,
+		common: 0
+	};
+	const recentActivity: RecentAchievementEntry[] = [];
+	const playedGames: Game[] = [];
 
-export const totalCompletedGames = derived(games, ($games) => {
-	let completed = 0;
+	let totalUnlockedAchievements = 0;
+	let totalCompletedGames = 0;
+	let totalPossibleAchievements = 0;
+	let totalPlaytimeSeconds = 0;
+	let score = 0;
+
 	for (let i = 0; i < $games.length; i++) {
 		const g = $games[i];
-		if (!g.achievements?.length) continue;
-		if (computeGameProgress(g.achievements, g.achievement_groups).isPlatinum) {
-			completed++;
+		byId.set(g.id, g);
+		if (g.steam_id !== null && g.steam_id !== undefined) {
+			const existing = bySteamId.get(g.steam_id);
+			if (!existing || (!isSteamEmulatorGame(existing) && isSteamEmulatorGame(g))) {
+				bySteamId.set(g.steam_id, g);
+			}
 		}
+
+		const achs = g.achievements ?? [];
+		const progress = computeGameProgress(achs, g.achievement_groups);
+		const completionPct =
+			achs.length === 0
+				? 0
+				: progress.isPlatinum
+					? 100
+					: Math.min(99, Math.max(0, Math.round(progress.platinumPct)));
+		const unlockedDisplay = progress.totalBase > 0 ? progress.unlockedBase : progress.unlockedAll;
+		const totalDisplay =
+			progress.totalBase > 0 ? progress.totalBase : progress.totalAll || g.achievements_total || 0;
+
+		totalUnlockedAchievements += progress.unlockedAll;
+		totalPossibleAchievements += achs.length > 0 ? progress.totalAll : g.achievements_total || 0;
+		totalPlaytimeSeconds += g.playtime_seconds || 0;
+
+		if (achs.length > 0 && progress.isPlatinum) {
+			totalCompletedGames += 1;
+		}
+		if (progress.isPlatinum) {
+			score += 250;
+		}
+
+		for (let sIdx = 0; sIdx < progress.sections.length; sIdx++) {
+			const sectionAchs = progress.sections[sIdx].achievements;
+			for (let aIdx = 0; aIdx < sectionAchs.length; aIdx++) {
+				const ach = sectionAchs[aIdx];
+				if (ach.unlocked) {
+					score += getAchievementPoints(ach);
+					rarityCounts[getRarityTier7(ach.completionpercentage)] += 1;
+				}
+			}
+		}
+
+		let lastUnlockedTs = 0;
+		let hasAnyUnlock = false;
+		const fallbackIcon = getGameHeaderUrl(g);
+		const gameName = g.name || g.id;
+
+		for (let aIdx = 0; aIdx < achs.length; aIdx++) {
+			const ach = achs[aIdx];
+			const ts = ach.unlocked_time ?? 0;
+			if (ach.unlocked || ts) {
+				hasAnyUnlock = true;
+			}
+			if (ts > lastUnlockedTs) {
+				lastUnlockedTs = ts;
+			}
+			if (ach.unlocked && ts > 0) {
+				const len = recentActivity.length;
+				if (len < RECENT_ACTIVITY_LIMIT || ts > (recentActivity[len - 1].ach.unlocked_time ?? 0)) {
+					const entry: RecentAchievementEntry = {
+						ach,
+						gameId: g.id,
+						gameName,
+						fallbackIcon
+					};
+					let insertAt = len < RECENT_ACTIVITY_LIMIT ? len : len - 1;
+					while (insertAt > 0 && ts > (recentActivity[insertAt - 1].ach.unlocked_time ?? 0)) {
+						insertAt -= 1;
+					}
+					if (len < RECENT_ACTIVITY_LIMIT) {
+						recentActivity.splice(insertAt, 0, entry);
+					} else {
+						recentActivity.pop();
+						recentActivity.splice(insertAt, 0, entry);
+					}
+				}
+			}
+		}
+
+		if (hasAnyUnlock) {
+			playedGames.push(g);
+		}
+
+		const tagPart = g.tags?.length ? g.tags.join(' ') : '';
+		const searchText = `${g.name || ''} ${getPlatformSearchLabel(g)} ${tagPart}`.toLowerCase();
+
+		statsById.set(g.id, {
+			progress,
+			completionPct,
+			isPlatinum: progress.isPlatinum,
+			unlockedAll: progress.unlockedAll,
+			totalAll: progress.totalAll,
+			unlockedBase: progress.unlockedBase,
+			totalBase: progress.totalBase,
+			unlockedDisplay,
+			totalDisplay,
+			lastUnlockedTs,
+			hasAnyUnlock,
+			searchText
+		});
 	}
-	return completed;
+
+	let recentlyPlayed: Game[];
+	if (playedGames.length > 0) {
+		playedGames.sort((a, b) => {
+			const tsA = statsById.get(a.id)?.lastUnlockedTs ?? 0;
+			const tsB = statsById.get(b.id)?.lastUnlockedTs ?? 0;
+			if (tsB !== tsA) return tsB - tsA;
+			return (a.name || '').localeCompare(b.name || '');
+		});
+		recentlyPlayed = playedGames;
+	} else {
+		recentlyPlayed = [...$games];
+	}
+
+	return {
+		byId,
+		bySteamId,
+		statsById,
+		totalUnlockedAchievements,
+		totalCompletedGames,
+		totalPossibleAchievements,
+		totalPlaytimeSeconds,
+		profileRank: buildProfileRankFromScore(score),
+		rarityCounts,
+		recentActivity,
+		recentlyPlayed
+	};
 });
 
-export const totalPlaytimeSeconds = derived(games, ($games) =>
-	$games.reduce((acc, g) => acc + (g.playtime_seconds || 0), 0)
+export const totalUnlockedAchievements = derived(
+	librarySummary,
+	($summary) => $summary.totalUnlockedAchievements
 );
 
-export const profileRank = derived(games, ($games) => calculateProfileRank($games));
+export const totalCompletedGames = derived(
+	librarySummary,
+	($summary) => $summary.totalCompletedGames
+);
+
+export const totalPlaytimeSeconds = derived(
+	librarySummary,
+	($summary) => $summary.totalPlaytimeSeconds
+);
+
+export const profileRank = derived(librarySummary, ($summary) => $summary.profileRank);
+
+function areStringArraysEqual(a?: string[], b?: string[]): boolean {
+	const lenA = a?.length ?? 0;
+	const lenB = b?.length ?? 0;
+	if (lenA !== lenB) return false;
+	for (let i = 0; i < lenA; i++) {
+		if (a![i] !== b![i]) return false;
+	}
+	return true;
+}
+
+function areAchievementGroupsEqual(a?: AchievementGroup[], b?: AchievementGroup[]): boolean {
+	if (a === b) return true;
+	const lenA = a?.length ?? 0;
+	const lenB = b?.length ?? 0;
+	if (lenA !== lenB) return false;
+	for (let i = 0; i < lenA; i++) {
+		const ga = a![i];
+		const gb = b![i];
+		if (ga === gb) continue;
+		if (
+			ga.groupid !== gb.groupid ||
+			ga.localized_name !== gb.localized_name ||
+			ga.dlcappid !== gb.dlcappid ||
+			Boolean(ga.archived) !== Boolean(gb.archived) ||
+			Boolean(ga.developeronly) !== Boolean(gb.developeronly) ||
+			ga.ispublic !== gb.ispublic ||
+			ga.order !== gb.order
+		) {
+			return false;
+		}
+	}
+	return true;
+}
+
+function areSourcesEqual(a: SourceType, b: SourceType): boolean {
+	if (a === b) return true;
+	if (a?.type !== b?.type) return false;
+	if (a.type === 'Emulator' && b.type === 'Emulator') {
+		return a.value === b.value;
+	}
+	return true;
+}
+
+function areGamesSnapshotsEqual(prev: Game[], next: Game[]): boolean {
+	if (prev === next) return true;
+	if (prev.length !== next.length) return false;
+
+	for (let i = 0; i < prev.length; i++) {
+		const a = prev[i];
+		const b = next[i];
+		if (a === b) continue;
+		if (
+			a.id !== b.id ||
+			a.name !== b.name ||
+			a.steam_id !== b.steam_id ||
+			a.achievements_total !== b.achievements_total ||
+			(a.playtime_seconds ?? 0) !== (b.playtime_seconds ?? 0) ||
+			a.is_favorite !== b.is_favorite ||
+			a.path_buf !== b.path_buf ||
+			a.game_icon !== b.game_icon ||
+			a.steamgrid_icon_url !== b.steamgrid_icon_url ||
+			a.header_image_url !== b.header_image_url ||
+			a.background_image_url !== b.background_image_url ||
+			!areSourcesEqual(a.source, b.source) ||
+			!areStringArraysEqual(a.genres, b.genres) ||
+			!areStringArraysEqual(a.tags, b.tags) ||
+			!areAchievementGroupsEqual(a.achievement_groups, b.achievement_groups)
+		) {
+			return false;
+		}
+
+		const achsA = a.achievements ?? [];
+		const achsB = b.achievements ?? [];
+		if (achsA.length !== achsB.length) return false;
+		for (let j = 0; j < achsA.length; j++) {
+			const aa = achsA[j];
+			const ab = achsB[j];
+			if (aa === ab) continue;
+			if (
+				aa.key !== ab.key ||
+				aa.name !== ab.name ||
+				aa.desc !== ab.desc ||
+				aa.icon !== ab.icon ||
+				aa.icon_gray !== ab.icon_gray ||
+				aa.rarity !== ab.rarity ||
+				aa.completionpercentage !== ab.completionpercentage ||
+				Boolean(aa.hidden) !== Boolean(ab.hidden) ||
+				(aa.groupid ?? 0) !== (ab.groupid ?? 0) ||
+				Boolean(aa.archived) !== Boolean(ab.archived) ||
+				aa.unlocked !== ab.unlocked ||
+				(aa.unlocked_time ?? 0) !== (ab.unlocked_time ?? 0) ||
+				(aa.progress ?? null) !== (ab.progress ?? null) ||
+				(aa.max_progress ?? null) !== (ab.max_progress ?? null) ||
+				(aa.note ?? null) !== (ab.note ?? null) ||
+				!areStringArraysEqual(aa.tags, ab.tags)
+			) {
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
 
 export async function loadGames(): Promise<void> {
 	try {
 		const result = await invoke<Game[]>('get_all_games');
 		if (result) {
 			result.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-			games.set(result);
+			if (!areGamesSnapshotsEqual(get(games), result)) {
+				games.set(result);
+			}
 		} else {
 			console.log('No games returned from backend');
 		}
@@ -522,7 +705,9 @@ export async function syncSteamMetadata(apiKey?: string, sgdbApiKey?: string): P
 
 			if (result) {
 				result.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-				games.set(result);
+				if (!areGamesSnapshotsEqual(get(games), result)) {
+					games.set(result);
+				}
 			}
 		} catch (e) {
 			console.error('Failed to sync metadata:', e);
@@ -538,7 +723,11 @@ export async function syncSteamMetadata(apiKey?: string, sgdbApiKey?: string): P
 
 export async function loadAchievements(game: Game): Promise<Achievement[]> {
 	try {
-		return await invoke<Achievement[]>('get_achievements', { game });
+		try {
+			return await invoke<Achievement[]>('get_achievements_by_id', { gameId: game.id });
+		} catch {
+			return await invoke<Achievement[]>('get_achievements', { game });
+		}
 	} catch (e) {
 		console.error('Failed to load achievements:', e);
 		return [];
@@ -546,7 +735,7 @@ export async function loadAchievements(game: Game): Promise<Achievement[]> {
 }
 
 export function setupAchievementsRealtimeSync(): void {
-	if (achievementsSyncInitialized) return;
+	if (achievementsSyncInitialized || !isTauriRuntime()) return;
 	achievementsSyncInitialized = true;
 
 	void listen<AchievementsUpdatedPayload>('achievements-updated', ({ payload }) => {

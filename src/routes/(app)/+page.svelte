@@ -1,10 +1,8 @@
 <script lang="ts">
 	// src/routes/(app)/+page.svelte
 	import { onMount, untrack } from 'svelte';
-	import { SvelteMap } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { invoke } from '@tauri-apps/api/core';
 	import { open } from '@tauri-apps/plugin-shell';
 	import HeroBanner from '$lib/components/HeroBanner.svelte';
 	import CoverCard from '$lib/components/CoverCard.svelte';
@@ -12,22 +10,17 @@
 	import AchievementRow from '$lib/components/AchievementRow.svelte';
 	import {
 		games,
-		computeGameProgress,
+		librarySummary,
 		computeRemainingCompletionistHours,
 		formatRemainingTimeHours,
-		getGameCompletionPct,
-		getGameHeaderUrl,
 		getRarityCssVar,
-		getRarityTier7,
 		profileRank,
 		RARITY_TIERS_7,
 		totalCompletedGames,
 		totalUnlockedAchievements,
-		type Achievement,
-		type Game,
-		type HltbData,
-		type RarityTier7
+		type Game
 	} from '$lib/stores/Games.js';
+	import { ensureHltbCache, fetchHltbForGame, hltbCache } from '$lib/stores/dataCache.js';
 	import { getGamePlatformLabel, getUserInitials } from '$lib/stores/customArtwork.js';
 	import { selectedGameId, toggleGameFavorite } from '$lib/stores/selectedGame.js';
 	import { runningGame } from '$lib/stores/runningGame.js';
@@ -36,25 +29,7 @@
 	import { achievementJumpIntent, settingsOpen } from '$lib/stores/ui.js';
 	import { i18n, rarityLabelByIndex } from '$lib/stores/i18n.js';
 
-	type HomeGameStats = {
-		completionPct: number;
-		isPlatinum: boolean;
-		unlockedDisplay: number;
-		totalDisplay: number;
-		lastUnlockedTs: number;
-		hasAnyUnlock: boolean;
-	};
-
-	type RecentAchievementItem = {
-		ach: Achievement;
-		gameId: string;
-		gameName: string;
-		fallbackIcon: string;
-	};
-
 	let featuredGameId = $state<string | null>(null);
-	let hltbMap = $state<Record<string, HltbData>>({});
-	const attemptedHltbIds: Record<string, true> = {};
 
 	let carouselEl = $state<HTMLDivElement | null>(null);
 	let carouselCardWidth = $state(144);
@@ -213,79 +188,27 @@
 
 	onMount(() => {
 		if (!isTauriRuntime()) return;
-		let cancelled = false;
-
-		void (async () => {
-			try {
-				const cached = await invoke<Record<string, HltbData>>('get_cached_hltb_data');
-				if (cancelled) return;
-				if (cached && typeof cached === 'object') {
-					hltbMap = cached;
-				}
-			} catch {
-				// Ignore HLTB cache load failures cleanly
-			}
-		})();
-
-		return () => {
-			cancelled = true;
-		};
+		void ensureHltbCache();
 	});
 
-	let gameStatsMap = $derived.by(() => {
-		const map = new SvelteMap<string, HomeGameStats>();
-		for (const g of $games) {
-			const achs = g.achievements ?? [];
-			const progress = computeGameProgress(achs, g.achievement_groups);
-			let lastUnlockedTs = 0;
-			let hasAnyUnlock = false;
-			for (const a of achs) {
-				if (a.unlocked || a.unlocked_time) hasAnyUnlock = true;
-				const t = a.unlocked_time ?? 0;
-				if (t > lastUnlockedTs) lastUnlockedTs = t;
-			}
-			const unlockedDisplay = progress.totalBase > 0 ? progress.unlockedBase : progress.unlockedAll;
-			const totalDisplay =
-				progress.totalBase > 0
-					? progress.totalBase
-					: progress.totalAll || g.achievements_total || 0;
-			map.set(g.id, {
-				completionPct: getGameCompletionPct(g),
-				isPlatinum: progress.isPlatinum,
-				unlockedDisplay,
-				totalDisplay,
-				lastUnlockedTs,
-				hasAnyUnlock
-			});
-		}
-		return map;
-	});
+	let gameStatsMap = $derived($librarySummary.statsById);
 
 	let runningMatchedGame = $derived.by((): Game | null => {
 		const rg = $runningGame;
 		if (!rg) return null;
 		if (rg.game_id) {
-			const byId = $games.find((g) => g.id === rg.game_id);
+			const byId = $librarySummary.byId.get(rg.game_id);
 			if (byId) return byId;
 		}
 		if (rg.app_id) {
-			const bySteam = $games.find((g) => g.steam_id === rg.app_id);
+			const bySteam = $librarySummary.bySteamId.get(rg.app_id);
 			if (bySteam) return bySteam;
 		}
 		return null;
 	});
 
 	let recentlyPlayedGames = $derived.by((): Game[] => {
-		const played = [...$games]
-			.filter((g) => gameStatsMap.get(g.id)?.hasAnyUnlock)
-			.sort((a, b) => {
-				const tsA = gameStatsMap.get(a.id)?.lastUnlockedTs ?? 0;
-				const tsB = gameStatsMap.get(b.id)?.lastUnlockedTs ?? 0;
-				if (tsB !== tsA) return tsB - tsA;
-				return (a.name || '').localeCompare(b.name || '');
-			});
-
-		const baseList = played.length > 0 ? played : [...$games];
+		const baseList = $librarySummary.recentlyPlayed;
 		if (runningMatchedGame) {
 			const withoutRunning = baseList.filter((g) => g.id !== runningMatchedGame.id);
 			return [runningMatchedGame, ...withoutRunning].slice(0, 16);
@@ -295,21 +218,12 @@
 
 	let defaultFeaturedGame = $derived.by((): Game | null => {
 		if (runningMatchedGame) return runningMatchedGame;
-		let best: Game | null = null;
-		let bestTs = 0;
-		for (const g of $games) {
-			const ts = gameStatsMap.get(g.id)?.lastUnlockedTs ?? 0;
-			if (ts > bestTs) {
-				bestTs = ts;
-				best = g;
-			}
-		}
-		return best ?? $games[0] ?? null;
+		return $librarySummary.recentlyPlayed[0] ?? $games[0] ?? null;
 	});
 
 	let featuredGame = $derived.by((): Game | null => {
 		if (featuredGameId) {
-			const selected = $games.find((g) => g.id === featuredGameId);
+			const selected = $librarySummary.byId.get(featuredGameId);
 			if (selected) return selected;
 		}
 		return defaultFeaturedGame;
@@ -324,31 +238,9 @@
 		if (!game || !isTauriRuntime()) return;
 		const id = game.id;
 		const name = game.name;
-		const alreadyHandled = untrack(() => Boolean(hltbMap[id]) || Boolean(attemptedHltbIds[id]));
-		if (alreadyHandled) return;
-
-		attemptedHltbIds[id] = true;
-		let cancelled = false;
-
-		void (async () => {
-			try {
-				const fetched = await invoke<HltbData>('get_hltb_data', {
-					gameId: id,
-					gameName: name,
-					forceRefresh: false
-				});
-				if (cancelled) return;
-				if (fetched) {
-					hltbMap = { ...hltbMap, [id]: fetched };
-				}
-			} catch {
-				// Ignore individual HLTB lookup failures cleanly
-			}
-		})();
-
-		return () => {
-			cancelled = true;
-		};
+		const alreadyCached = untrack(() => Boolean($hltbCache[id]));
+		if (alreadyCached) return;
+		void fetchHltbForGame(id, name, false);
 	});
 
 	let featuredMetaParts = $derived.by((): string[] => {
@@ -369,7 +261,7 @@
 
 		if (!stats?.isPlatinum) {
 			const remainingHours = computeRemainingCompletionistHours(
-				hltbMap[featuredGame.id]?.completionist_hours,
+				$hltbCache[featuredGame.id]?.completionist_hours,
 				featuredGame.playtime_seconds ?? 0
 			);
 			if (remainingHours !== null) {
@@ -384,47 +276,9 @@
 		return parts;
 	});
 
-	let recentActivity = $derived.by((): RecentAchievementItem[] => {
-		return $games
-			.flatMap((g) => {
-				const fallbackIcon = getGameHeaderUrl(g);
-				return (g.achievements ?? [])
-					.filter((a) => a.unlocked && a.unlocked_time)
-					.map((ach) => ({
-						ach,
-						gameId: g.id,
-						gameName: g.name || g.id,
-						fallbackIcon
-					}));
-			})
-			.sort((a, b) => (b.ach.unlocked_time ?? 0) - (a.ach.unlocked_time ?? 0))
-			.slice(0, 7);
-	});
+	let recentActivity = $derived($librarySummary.recentActivity.slice(0, 7));
 
-	let rarityCounts = $derived.by(() => {
-		const counts: Record<RarityTier7, number> = {
-			mythic: 0,
-			legendary: 0,
-			epic: 0,
-			'very-rare': 0,
-			rare: 0,
-			uncommon: 0,
-			common: 0
-		};
-
-		for (const g of $games) {
-			const progress = computeGameProgress(g.achievements ?? [], g.achievement_groups);
-			for (const section of progress.sections) {
-				for (const ach of section.achievements) {
-					if (ach.unlocked) {
-						counts[getRarityTier7(ach.completionpercentage)] += 1;
-					}
-				}
-			}
-		}
-
-		return counts;
-	});
+	let rarityCounts = $derived($librarySummary.rarityCounts);
 
 	let highRarityPct = $derived.by(() => {
 		if ($totalUnlockedAchievements === 0) return 0;
@@ -636,7 +490,7 @@
 					bind:this={carouselEl}
 					style:--carousel-card-width="{carouselCardWidth}px"
 				>
-					{#each recentlyPlayedGames as game (game.id)}
+					{#each recentlyPlayedGames as game, idx (game.id)}
 						{@const stats = gameStatsMap.get(game.id)}
 						<CoverCard
 							{game}
@@ -645,6 +499,7 @@
 							selected={featuredGame?.id === game.id}
 							showMeta={false}
 							size="carousel"
+							eager={idx < 6}
 							onclick={() => (featuredGameId = game.id)}
 							ondblclick={() => openGame(game.id)}
 						/>

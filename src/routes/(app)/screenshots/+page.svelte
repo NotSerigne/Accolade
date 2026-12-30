@@ -1,34 +1,33 @@
 <script lang="ts">
 	import { invoke, convertFileSrc } from '@tauri-apps/api/core';
-	import { listen } from '@tauri-apps/api/event';
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import { fade } from 'svelte/transition';
 	import FilterPills, { type FilterPillItem } from '$lib/components/FilterPills.svelte';
 	import {
-		games,
+		librarySummary,
 		getAchievementPoints,
 		getRarityCssVar,
 		getRarityTier7,
 		type Achievement,
 		type RarityTier7
 	} from '$lib/stores/Games.js';
+	import {
+		screenshotsCache,
+		loadScreenshotsCache,
+		initScreenshotsListener,
+		type ScreenshotItem
+	} from '$lib/stores/dataCache.js';
+	import { formatMediumDateTime } from '$lib/utils/dateFormat.js';
 	import { i18n } from '$lib/stores/i18n.js';
 	import { settings } from '$lib/stores/settings.js';
 	import { steamUser } from '$lib/stores/user.js';
 
-	interface Screenshot {
-		filename: string;
-		path: string;
-		timestamp: number;
-		game_id: string | null;
-		achievement_key: string | null;
-	}
-
+	type Screenshot = ScreenshotItem;
 	type CaptureFilter = 'all' | 'manual' | 'auto' | 'gifs';
 
-	let screenshots = $state<Screenshot[]>([]);
-	let loading = $state(true);
+	let screenshots = $derived($screenshotsCache.items);
+	let loading = $derived(!$screenshotsCache.loaded);
 	let activeFilter = $state<CaptureFilter>('all');
 	let selectedScreenshot = $state<Screenshot | null>(null);
 	let shareToast = $state('');
@@ -71,6 +70,9 @@
 		{ id: 'gifs', label: $i18n.t('screenshots.filter.gifs'), count: filterCounts.gifs }
 	]);
 
+	const SCREENSHOT_BATCH_SIZE = 48;
+	let visibleLimit = $state(SCREENSHOT_BATCH_SIZE);
+
 	const filteredScreenshots = $derived.by(() => {
 		if (activeFilter === 'all') return screenshots;
 		if (activeFilter === 'gifs') return screenshots.filter((s) => isGif(s));
@@ -79,6 +81,31 @@
 		}
 		return screenshots.filter((s) => !s.achievement_key && !isGif(s));
 	});
+
+	const visibleScreenshots = $derived(
+		filteredScreenshots.length > visibleLimit
+			? filteredScreenshots.slice(0, visibleLimit)
+			: filteredScreenshots
+	);
+	const hasMoreScreenshots = $derived(filteredScreenshots.length > visibleLimit);
+
+	function observeLoadMore(node: HTMLElement) {
+		if (typeof IntersectionObserver === 'undefined') return;
+		const observer = new IntersectionObserver(
+			(entries) => {
+				if (entries.some((entry) => entry.isIntersecting)) {
+					visibleLimit += SCREENSHOT_BATCH_SIZE;
+				}
+			},
+			{ rootMargin: '400px 0px' }
+		);
+		observer.observe(node);
+		return {
+			destroy() {
+				observer.disconnect();
+			}
+		};
+	}
 
 	const currentIndex = $derived(
 		selectedScreenshot
@@ -97,41 +124,9 @@
 		}
 	});
 
-	async function loadScreenshots() {
-		try {
-			loading = true;
-			screenshots = await invoke<Screenshot[]>('get_screenshots');
-		} catch (e) {
-			console.error('Failed to load screenshots:', e);
-			screenshots = [];
-		} finally {
-			loading = false;
-		}
-	}
-
 	onMount(() => {
-		void loadScreenshots();
-
-		let destroyed = false;
-		let unlistenFn: (() => void) | null = null;
-
-		try {
-			void listen('screenshot-taken', () => {
-				void loadScreenshots();
-			})
-				.then((fn) => {
-					if (destroyed) {
-						fn();
-					} else {
-						unlistenFn = fn;
-					}
-				})
-				.catch(() => {
-					// Ignore outside Tauri runtime
-				});
-		} catch {
-			// Ignore outside Tauri runtime
-		}
+		initScreenshotsListener();
+		void loadScreenshotsCache();
 
 		const handleKeydown = (e: KeyboardEvent) => {
 			if (!selectedScreenshot) return;
@@ -149,8 +144,6 @@
 		window.addEventListener('keydown', handleKeydown);
 
 		return () => {
-			destroyed = true;
-			unlistenFn?.();
 			window.removeEventListener('keydown', handleKeydown);
 			if (shareToastTimer) {
 				clearTimeout(shareToastTimer);
@@ -162,6 +155,7 @@
 	function handleFilterChange(id: string) {
 		if (id === 'all' || id === 'manual' || id === 'auto' || id === 'gifs') {
 			activeFilter = id;
+			visibleLimit = SCREENSHOT_BATCH_SIZE;
 		}
 	}
 
@@ -180,7 +174,7 @@
 
 	function getGameData(id: string | null) {
 		if (!id) return null;
-		return $games.find((g) => g.id === id) || null;
+		return $librarySummary.byId.get(id) ?? null;
 	}
 
 	function getAchData(gameId: string | null, achKey: string | null) {
@@ -220,11 +214,10 @@
 	}
 
 	function getGameProgress(gameId: string | null) {
-		const game = getGameData(gameId);
-		if (!game) return { unlocked: 0, total: 0 };
-		const unlocked = game.achievements.filter((a) => a.unlocked).length;
-		const total = game.achievements_total || game.achievements.length;
-		return { unlocked, total };
+		if (!gameId) return { unlocked: 0, total: 0 };
+		const stats = $librarySummary.statsById.get(gameId);
+		if (!stats) return { unlocked: 0, total: 0 };
+		return { unlocked: stats.unlockedAll, total: stats.totalAll };
 	}
 
 	function getThumbAriaLabel(screenshot: Screenshot): string {
@@ -247,7 +240,7 @@
 			if (selectedScreenshot?.filename === screenshot.filename) {
 				selectedScreenshot = null;
 			}
-			await loadScreenshots();
+			await loadScreenshotsCache(true);
 		} catch (e) {
 			console.error('Failed to delete screenshot:', e);
 		}
@@ -263,10 +256,9 @@
 
 	function formatDate(timestamp: number | null | undefined) {
 		if (!timestamp) return $i18n.t('screenshots.unknownDate');
-		return new Date(timestamp * 1000).toLocaleString(get(i18n).locale || 'fr-FR', {
-			dateStyle: 'medium',
-			timeStyle: 'short'
-		});
+		return (
+			formatMediumDateTime(timestamp, $i18n.locale || 'fr-FR') || $i18n.t('screenshots.unknownDate')
+		);
 	}
 
 	function selectScreenshot(screenshot: Screenshot) {
@@ -439,7 +431,7 @@
 	}
 </script>
 
-<div class="captures-page" in:fade={{ duration: 180 }}>
+<div class="captures-page">
 	<header class="page-header">
 		<div class="header-titles">
 			<h1>{$i18n.t('nav.captures')}</h1>
@@ -483,7 +475,7 @@
 			<div class="spinner"></div>
 		</div>
 	{:else if screenshots.length === 0}
-		<div class="state-shell empty-state" in:fade={{ duration: 180 }}>
+		<div class="state-shell empty-state">
 			<div class="empty-icon" aria-hidden="true">
 				<svg
 					width="44"
@@ -507,7 +499,7 @@
 			</p>
 		</div>
 	{:else if filteredScreenshots.length === 0}
-		<div class="state-shell empty-state" in:fade={{ duration: 180 }}>
+		<div class="state-shell empty-state">
 			<h2>{$i18n.t('screenshots.emptyTitle')}</h2>
 			<button type="button" class="reset-btn" onclick={() => (activeFilter = 'all')}>
 				{$i18n.t('games.reset')}
@@ -515,18 +507,20 @@
 		</div>
 	{:else}
 		<div class="screenshot-grid">
-			{#each filteredScreenshots as screenshot (screenshot.filename)}
+			{#each visibleScreenshots as screenshot (screenshot.filename)}
 				<button
 					type="button"
 					class="thumb-card"
 					onclick={() => selectScreenshot(screenshot)}
 					aria-label={getThumbAriaLabel(screenshot)}
-					in:fade={{ duration: 160 }}
 				>
 					<img src={safeFileSrc(screenshot.path)} alt="" loading="lazy" decoding="async" />
 				</button>
 			{/each}
 		</div>
+		{#if hasMoreScreenshots}
+			<div class="load-more-sentinel" aria-hidden="true" use:observeLoadMore></div>
+		{/if}
 	{/if}
 </div>
 
@@ -1028,10 +1022,18 @@
 		background: var(--bg-floating-solid);
 		border: 1px solid var(--border-subtle);
 		cursor: pointer;
+		content-visibility: auto;
+		contain-intrinsic-size: 320px 180px;
 		transition:
 			border-color var(--dur-med) var(--ease-out),
 			box-shadow var(--dur-med) var(--ease-out),
 			transform var(--dur-fast) var(--ease-out);
+	}
+
+	.load-more-sentinel {
+		width: 100%;
+		height: 1px;
+		pointer-events: none;
 	}
 
 	.thumb-card:hover {

@@ -2,7 +2,7 @@
 import { emit } from '@tauri-apps/api/event';
 import { Store } from '@tauri-apps/plugin-store';
 import { writable } from 'svelte/store';
-import { calibrateAccentForTheme } from '../utils/achievementHelpers';
+import { calibrateAccentForTheme } from '../utils/achievementHelpers.js';
 
 export type NotifStyle = 'accolade' | 'ps5' | 'xbox360' | 'steamdeck' | 'retro';
 
@@ -105,18 +105,29 @@ interface CalibratedThemeAccent {
 }
 
 type ThemeCache = Pick<AppSettings, 'theme' | 'accentColor'> & {
+	language?: AppSettings['language'];
+	setupCompleted?: boolean;
+	hasApiKeys?: boolean;
 	calibrated?: {
 		dark: CalibratedThemeAccent;
 		light: CalibratedThemeAccent;
 	};
 };
 
+const VALID_LANGUAGES = new Set<AppSettings['language']>(['fr', 'en', 'es', 'de', 'it']);
+
+function normalizeLanguageHint(value: unknown): AppSettings['language'] | undefined {
+	return typeof value === 'string' && VALID_LANGUAGES.has(value as AppSettings['language'])
+		? (value as AppSettings['language'])
+		: undefined;
+}
+
 function isCustomAccent(accentColor: string): boolean {
 	const normalized = accentColor.trim().toLowerCase();
 	return normalized !== '' && normalized !== '#ffffff' && normalized !== '#18181b';
 }
 
-function readThemeCache(): ThemeCache | null {
+export function readThemeCache(): ThemeCache | null {
 	if (typeof localStorage === 'undefined') return null;
 
 	try {
@@ -131,7 +142,17 @@ function readThemeCache(): ThemeCache | null {
 		const accentColor = typeof parsed.accentColor === 'string' ? parsed.accentColor : null;
 
 		if (!theme || !accentColor) return null;
-		return { theme, accentColor };
+		const language = normalizeLanguageHint(parsed.language);
+		const setupCompleted =
+			typeof parsed.setupCompleted === 'boolean' ? parsed.setupCompleted : undefined;
+		const hasApiKeys = typeof parsed.hasApiKeys === 'boolean' ? parsed.hasApiKeys : undefined;
+		return {
+			theme,
+			accentColor,
+			...(language ? { language } : {}),
+			...(setupCompleted !== undefined ? { setupCompleted } : {}),
+			...(hasApiKeys !== undefined ? { hasApiKeys } : {})
+		};
 	} catch {
 		return null;
 	}
@@ -143,7 +164,10 @@ function writeThemeCache(s: AppSettings): void {
 	try {
 		const cache: ThemeCache = {
 			theme: s.theme,
-			accentColor: s.accentColor
+			accentColor: s.accentColor,
+			language: normalizeLanguageHint(s.language) ?? DEFAULTS.language,
+			setupCompleted: Boolean(s.setupCompleted),
+			hasApiKeys: Boolean(s.steamApiKey.trim() || s.steamGridDbApiKey.trim())
 		};
 		if (isCustomAccent(s.accentColor)) {
 			cache.calibrated = {
@@ -157,12 +181,26 @@ function writeThemeCache(s: AppSettings): void {
 	}
 }
 
-const INITIAL_SETTINGS: AppSettings = { ...DEFAULTS, ...(readThemeCache() ?? {}) };
+const initialCache = readThemeCache();
+const INITIAL_SETTINGS: AppSettings = {
+	...DEFAULTS,
+	...(initialCache
+		? {
+				theme: initialCache.theme,
+				accentColor: initialCache.accentColor,
+				...(initialCache.language ? { language: initialCache.language } : {}),
+				...(initialCache.setupCompleted !== undefined
+					? { setupCompleted: initialCache.setupCompleted }
+					: {})
+			}
+		: {})
+};
 
 export const settings = writable<AppSettings>(INITIAL_SETTINGS);
 
 let store: Store | null = null;
 let removeSystemThemeListener: (() => void) | null = null;
+let hasLoadedFromStore = false;
 
 async function getStore(): Promise<Store> {
 	if (!store) {
@@ -176,25 +214,17 @@ function normalizeSound(value: unknown, fallback: string): string {
 }
 
 export async function loadSettings(): Promise<void> {
-	const cached = readThemeCache();
-	if (cached) {
-		const quick = { ...DEFAULTS, ...cached };
-		settings.set(quick);
-		applyTheme(quick);
+	if (!hasLoadedFromStore && initialCache) {
+		applyTheme(INITIAL_SETTINGS);
 	}
 
 	const s = await getStore();
 	const saved: Partial<AppSettings> = {};
-	const keys = Object.keys(DEFAULTS) as (keyof AppSettings)[];
-	const entries = await Promise.all(
-		keys.map(async (key) => {
-			const val = await s.get<AppSettings[typeof key]>(key);
-			return [key, val] as const;
-		})
-	);
+	const validKeys = new Set<string>(Object.keys(DEFAULTS));
+	const entries = await s.entries<unknown>();
 
 	for (const [key, val] of entries) {
-		if (val !== null && val !== undefined) {
+		if (validKeys.has(key) && val !== null && val !== undefined) {
 			(saved as Record<string, unknown>)[key] = val;
 		}
 	}
@@ -202,11 +232,13 @@ export async function loadSettings(): Promise<void> {
 	const merged: AppSettings = {
 		...DEFAULTS,
 		...saved,
+		language: normalizeLanguageHint(saved.language) ?? DEFAULTS.language,
 		notif_style: normalizeNotifStyle(saved.notif_style),
 		notificationSound: normalizeSound(saved.notificationSound, DEFAULTS.notificationSound),
 		progressSound: normalizeSound(saved.progressSound, DEFAULTS.progressSound),
 		platinumSound: normalizeSound(saved.platinumSound, DEFAULTS.platinumSound)
 	};
+	hasLoadedFromStore = true;
 	settings.set(merged);
 	applyTheme(merged);
 	writeThemeCache(merged);

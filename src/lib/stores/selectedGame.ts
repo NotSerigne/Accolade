@@ -1,7 +1,7 @@
 // src/lib/stores/selectedGame.ts
 import { writable, derived, get } from 'svelte/store';
 import { invoke } from '@tauri-apps/api/core';
-import { games } from './Games.js';
+import { games, librarySummary } from './Games.js';
 import type { Game } from './Games.js';
 import { steamUser } from './user.js';
 import { settings, saveSettings } from './settings.js';
@@ -21,9 +21,8 @@ selectedGameId.subscribe((id) => {
 	}
 });
 
-export const selectedGame = derived(
-	[games, selectedGameId],
-	([$games, $id]) => $games.find((g: Game) => g.id === $id) ?? null
+export const selectedGame = derived([librarySummary, selectedGameId], ([$summary, $id]) =>
+	$id ? ($summary.byId.get($id) ?? null) : null
 );
 
 export async function toggleGameFavorite(gameId: string) {
@@ -51,29 +50,61 @@ const THEME_COLOR_STORAGE_KEY = 'accolade:theme-colors:v1';
 const HEX_COLOR_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 const colorCache = new Map<string, string>();
 const themeColorCache = new Map<string, Promise<string | null>>();
+let storedColorCache: Record<string, string> | null = null;
+let colorPersistTimer: ReturnType<typeof setTimeout> | null = null;
 
 function readStoredColorCache(): Record<string, string> {
-	if (typeof localStorage === 'undefined') return {};
+	if (storedColorCache !== null) return storedColorCache;
+	if (typeof localStorage === 'undefined') {
+		storedColorCache = {};
+		return storedColorCache;
+	}
 	try {
 		const raw = localStorage.getItem(THEME_COLOR_STORAGE_KEY);
-		if (!raw) return {};
+		if (!raw) {
+			storedColorCache = {};
+			return storedColorCache;
+		}
 		const parsed = JSON.parse(raw);
-		return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+		storedColorCache =
+			parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+		return storedColorCache;
 	} catch {
-		return {};
+		storedColorCache = {};
+		return storedColorCache;
 	}
+}
+
+function flushColorCachePersist(): void {
+	if (colorPersistTimer !== null) {
+		clearTimeout(colorPersistTimer);
+		colorPersistTimer = null;
+	}
+	if (!storedColorCache || typeof localStorage === 'undefined') return;
+	try {
+		localStorage.setItem(THEME_COLOR_STORAGE_KEY, JSON.stringify(storedColorCache));
+	} catch {
+		// Ignore storage quota errors
+	}
+}
+
+let colorFlushRegistered = false;
+
+function schedulePersistColorCache(): void {
+	if (typeof localStorage === 'undefined') return;
+	if (!colorFlushRegistered && typeof window !== 'undefined') {
+		colorFlushRegistered = true;
+		window.addEventListener('pagehide', flushColorCachePersist);
+	}
+	if (colorPersistTimer !== null) return;
+	colorPersistTimer = setTimeout(flushColorCachePersist, 150);
 }
 
 function cacheThemeColor(imageUrl: string, color: string): void {
 	colorCache.set(imageUrl, color);
-	if (typeof localStorage === 'undefined') return;
-	try {
-		const stored = readStoredColorCache();
-		stored[imageUrl] = color;
-		localStorage.setItem(THEME_COLOR_STORAGE_KEY, JSON.stringify(stored));
-	} catch {
-		// Ignore storage quota errors
-	}
+	const stored = readStoredColorCache();
+	stored[imageUrl] = color;
+	schedulePersistColorCache();
 }
 
 /**

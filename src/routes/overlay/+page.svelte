@@ -98,34 +98,20 @@
 	}> {
 		try {
 			const store = await getSettingsStore();
-			const [
-				windowPosition,
-				rawNotifStyle,
-				notificationSound,
-				progressSound,
-				platinumSound,
-				notificationVolume,
-				accentColor,
-				rawTheme
-			] = await Promise.all([
-				store.get<WindowPosition>('windowPosition'),
-				store.get<unknown>('notif_style'),
-				store.get<string>('notificationSound'),
-				store.get<string>('progressSound'),
-				store.get<string>('platinumSound'),
-				store.get<number>('notificationVolume'),
-				store.get<string>('accentColor'),
-				store.get<string>('theme')
-			]);
+			const values = Object.fromEntries(await store.entries<unknown>());
 			return {
-				windowPosition: windowPosition ?? DEFAULT_POSITION,
-				notifStyle: normalizeNotifStyle(rawNotifStyle),
-				notificationSound: notificationSound ?? DEFAULT_SOUND,
-				progressSound: progressSound ?? DEFAULTS.progressSound,
-				platinumSound: platinumSound ?? DEFAULTS.platinumSound,
-				notificationVolume: notificationVolume ?? DEFAULT_VOLUME,
-				accentColor: accentColor || DEFAULT_ACCENT,
-				theme: resolveThemeValue(rawTheme)
+				windowPosition:
+					(values.windowPosition as WindowPosition | undefined | null) ?? DEFAULT_POSITION,
+				notifStyle: normalizeNotifStyle(values.notif_style),
+				notificationSound: (values.notificationSound as string | undefined | null) ?? DEFAULT_SOUND,
+				progressSound:
+					(values.progressSound as string | undefined | null) ?? DEFAULTS.progressSound,
+				platinumSound:
+					(values.platinumSound as string | undefined | null) ?? DEFAULTS.platinumSound,
+				notificationVolume:
+					(values.notificationVolume as number | undefined | null) ?? DEFAULT_VOLUME,
+				accentColor: (values.accentColor as string | undefined | null) || DEFAULT_ACCENT,
+				theme: resolveThemeValue(values.theme as string | undefined | null)
 			};
 		} catch {
 			settingsStorePromise = null;

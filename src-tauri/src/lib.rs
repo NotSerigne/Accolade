@@ -8,13 +8,107 @@ use futures::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::{window::Color, Emitter, Manager};
+use tauri::{Emitter, Manager};
 use tauri_plugin_autostart::MacosLauncher;
 
 const ACHIEVEMENT_SCHEMA_CACHE_VERSION: u32 = 2;
+
+static APPDETAILS_IO_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+static APPDETAILS_CACHE: OnceLock<Mutex<Option<(PathBuf, HashMap<u32, CachedAppDetails>)>>> =
+    OnceLock::new();
+static GAMES_CACHE_IO_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+static GAMES_CACHE_SAVE_GEN: AtomicU64 = AtomicU64::new(0);
+
+fn appdetails_io_lock() -> MutexGuard<'static, ()> {
+    APPDETAILS_IO_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+fn appdetails_mem_cache() -> &'static Mutex<Option<(PathBuf, HashMap<u32, CachedAppDetails>)>> {
+    APPDETAILS_CACHE.get_or_init(|| Mutex::new(None))
+}
+
+fn games_cache_io_lock() -> MutexGuard<'static, ()> {
+    GAMES_CACHE_IO_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+pub(crate) fn write_file_atomic(path: &Path, content: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("cache.json");
+    let tmp_path = path.with_file_name(format!("{}.tmp.{}", file_name, std::process::id()));
+    if let Err(err) = std::fs::write(&tmp_path, content) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(err.to_string());
+    }
+    if let Err(err) = std::fs::rename(&tmp_path, path) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(err.to_string());
+    }
+    Ok(())
+}
+
+pub(crate) fn invalidate_appdetails_cache() {
+    let _io = appdetails_io_lock();
+    *appdetails_mem_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+pub(crate) fn games_cache_path(app_handle: &tauri::AppHandle) -> PathBuf {
+    let mut path = app_handle
+        .path()
+        .app_data_dir()
+        .unwrap_or_else(|_| PathBuf::from("."));
+    path.push("games_cache.json");
+    path
+}
+
+pub(crate) fn load_games_cache(path: &Path) -> Vec<Game> {
+    let Ok(bytes) = std::fs::read(path) else {
+        return Vec::new();
+    };
+    serde_json::from_slice::<Vec<Game>>(&bytes).unwrap_or_default()
+}
+
+pub(crate) fn save_games_cache(path: &Path, games: &[Game]) {
+    if let Ok(json) = serde_json::to_vec(games) {
+        if let Err(err) = write_file_atomic(path, &json) {
+            log::warn!("[games-cache] Failed to write {}: {}", path.display(), err);
+        }
+    }
+}
+
+pub(crate) fn save_games_cache_async(app_handle: &tauri::AppHandle, games: Vec<Game>) {
+    let gen = GAMES_CACHE_SAVE_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let path = games_cache_path(app_handle);
+    std::thread::spawn(move || {
+        let _io = games_cache_io_lock();
+        if gen < GAMES_CACHE_SAVE_GEN.load(Ordering::SeqCst) {
+            return;
+        }
+        save_games_cache(&path, &games);
+    });
+}
+
+pub(crate) fn invalidate_games_cache(app_handle: &tauri::AppHandle) {
+    GAMES_CACHE_SAVE_GEN.fetch_add(1, Ordering::SeqCst);
+    let _io = games_cache_io_lock();
+    let path = games_cache_path(app_handle);
+    let _ = std::fs::remove_file(&path);
+}
 
 /// Last known-good Steam store metadata for a given AppID, persisted to disk.
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -48,7 +142,31 @@ pub(crate) fn appdetails_cache_path(app_handle: &tauri::AppHandle) -> PathBuf {
     path
 }
 
+fn save_appdetails_cache_unlocked(path: &Path, cache: &HashMap<u32, CachedAppDetails>) {
+    if let Ok(json) = serde_json::to_vec(cache) {
+        if let Err(err) = write_file_atomic(path, &json) {
+            log::warn!(
+                "[appdetails-cache] Failed to write {}: {}",
+                path.display(),
+                err
+            );
+        }
+    }
+}
+
 pub(crate) fn load_appdetails_cache(path: &Path) -> HashMap<u32, CachedAppDetails> {
+    let _io = appdetails_io_lock();
+    {
+        let guard = appdetails_mem_cache()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some((cached_path, data)) = guard.as_ref() {
+            if cached_path == path {
+                return data.clone();
+            }
+        }
+    }
+
     let mut map: HashMap<u32, CachedAppDetails> = std::fs::read_to_string(path)
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
@@ -76,18 +194,20 @@ pub(crate) fn load_appdetails_cache(path: &Path) -> HashMap<u32, CachedAppDetail
         }
     }
     if healed {
-        save_appdetails_cache(path, &map);
+        save_appdetails_cache_unlocked(path, &map);
     }
+    *appdetails_mem_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some((path.to_path_buf(), map.clone()));
     map
 }
 
 pub(crate) fn save_appdetails_cache(path: &Path, cache: &HashMap<u32, CachedAppDetails>) {
-    if let Ok(json) = serde_json::to_string(cache) {
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let _ = std::fs::write(path, json);
-    }
+    let _io = appdetails_io_lock();
+    *appdetails_mem_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some((path.to_path_buf(), cache.clone()));
+    save_appdetails_cache_unlocked(path, cache);
 }
 
 /// Reads the disk cache to find a valid game name for `steam_id`.
@@ -127,6 +247,7 @@ fn now_unix() -> u64 {
 
 pub struct AppState {
     pub(crate) games: Mutex<Vec<Game>>,
+    pub(crate) games_cache_loaded: (Mutex<bool>, Condvar),
     pub(crate) steam_api_key: Mutex<String>,
     pub(crate) sgdb_api_key: Mutex<String>,
     pub(crate) ra_username: Mutex<String>,
@@ -1007,6 +1128,37 @@ fn update_hud_shortcut(app: tauri::AppHandle, shortcut_str: String) -> Result<()
 }
 
 #[tauri::command]
+fn register_shortcuts(
+    app: tauri::AppHandle,
+    screenshot_str: String,
+    hud_str: String,
+) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let prev_shot = state
+        .screenshot_shortcut
+        .lock()
+        .map(|s| s.clone())
+        .unwrap_or_else(|_| "F12".to_string());
+    let prev_hud = state
+        .hud_shortcut
+        .lock()
+        .map(|s| s.clone())
+        .unwrap_or_else(|_| "Alt+A".to_string());
+
+    if let Err(err) = register_all_shortcuts(&app, &screenshot_str, &hud_str) {
+        let _ = register_all_shortcuts(&app, &prev_shot, &prev_hud);
+        return Err(err);
+    }
+    if let Ok(mut guard) = state.screenshot_shortcut.lock() {
+        *guard = screenshot_str;
+    }
+    if let Ok(mut guard) = state.hud_shortcut.lock() {
+        *guard = hud_str;
+    }
+    Ok(())
+}
+
+#[tauri::command]
 async fn enable_autostart(_app: tauri::AppHandle) -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -1136,36 +1288,6 @@ pub fn run() {
             let api_key = std::env::var("STEAM_API_KEY").unwrap_or_default();
             let sgdb_key = std::env::var("STEAMGRIDDB_API_KEY").unwrap_or_default();
 
-            let overlay_url = if cfg!(debug_assertions) && !is_minimized {
-                "http://127.0.0.1:5173/overlay"
-            } else {
-                "/overlay"
-            };
-
-            let overlay_win = tauri::WebviewWindowBuilder::new(
-                app,
-                overlay::OVERLAY_LABEL,
-                tauri::WebviewUrl::App(overlay_url.into()),
-            )
-            // Must match the main window's `additionalBrowserArgs` (shared WebView2 environment)
-            .additional_browser_args(overlay::WEBVIEW_BROWSER_ARGS)
-            .title("")
-            .inner_size(480.0, 460.0)
-            .position(30.0, 30.0)
-            .transparent(true)
-            .decorations(false)
-            .shadow(false)
-            .background_color(Color(0, 0, 0, 0))
-            .always_on_top(true)
-            .skip_taskbar(true)
-            // Never take focus: activating a window over an exclusive-fullscreen game minimises it
-            .focused(false)
-            .focusable(false)
-            .visible(true)
-            .build()?;
-
-            overlay_win.set_ignore_cursor_events(true)?;
-
             let quit_i =
                 tauri::menu::MenuItem::with_id(app, "quit", "Quitter", true, None::<&str>)?;
             let menu = tauri::menu::Menu::with_items(app, &[&quit_i])?;
@@ -1202,6 +1324,7 @@ pub fn run() {
 
             app.manage(AppState {
                 games: Mutex::new(Vec::new()),
+                games_cache_loaded: (Mutex::new(false), Condvar::new()),
                 steam_api_key: Mutex::new(api_key),
                 sgdb_api_key: Mutex::new(sgdb_key),
                 ra_username: Mutex::new(String::new()),
@@ -1211,6 +1334,39 @@ pub fn run() {
                 screenshot_shortcut: Mutex::new("F12".to_string()),
                 hud_shortcut: Mutex::new("Alt+A".to_string()),
                 is_syncing: AtomicBool::new(false),
+            });
+
+            // Warm games_cache.json and user_data.json off the main thread so cold boot shows the library immediately
+            let cache_app = app.handle().clone();
+            std::thread::spawn(move || {
+                let path = games_cache_path(&cache_app);
+                let cached = load_games_cache(&path);
+                let _ = user_data::load_user_data(&cache_app);
+                let state = cache_app.state::<AppState>();
+                if !cached.is_empty() {
+                    if let Ok(mut games) = state.games.lock() {
+                        if games.is_empty() {
+                            *games = cached;
+                        }
+                    }
+                }
+                let (lock, cvar) = &state.games_cache_loaded;
+                if let Ok(mut loaded) = lock.lock() {
+                    *loaded = true;
+                    cvar.notify_all();
+                };
+            });
+
+            // Defer secondary WebView2 overlay creation until after the main window renders
+            let overlay_app = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(350));
+                let handle = overlay_app.clone();
+                let _ = overlay_app.run_on_main_thread(move || {
+                    if let Err(e) = overlay::ensure_overlay_window(&handle) {
+                        log::warn!("[overlay] Failed to create overlay window: {}", e);
+                    }
+                });
             });
 
             let app_handle = app.handle().clone();
@@ -1232,6 +1388,7 @@ pub fn run() {
             commands::test_achievement_notif,
             commands::test_progress_notif,
             commands::get_achievements,
+            commands::get_achievements_by_id,
             commands::get_all_games,
             commands::sync_steam_metadata,
             commands::get_steam_user,
@@ -1276,6 +1433,7 @@ pub fn run() {
             overlay::raise_overlay,
             commands::get_hud_data,
             game_detector::get_running_game,
+            register_shortcuts,
             update_screenshot_shortcut,
             update_hud_shortcut,
             enable_autostart,

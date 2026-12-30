@@ -1,16 +1,15 @@
 <script lang="ts">
 	// src/lib/components/CommandPalette.svelte
-	import { onMount, tick } from 'svelte';
+	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { games, getGameIconUrl, computeGameProgress } from '$lib/stores/Games.js';
+	import { games, getGameIconUrl, librarySummary } from '$lib/stores/Games.js';
 	import { selectedGameId } from '$lib/stores/selectedGame.js';
 	import {
 		commandPaletteOpen,
 		searchQuery,
 		searchDraft,
-		achievementJumpIntent,
-		settingsOpen
+		achievementJumpIntent
 	} from '$lib/stores/ui.js';
 	import { i18n } from '$lib/stores/i18n.js';
 
@@ -29,9 +28,11 @@
 	let activeIndex = $state(0);
 
 	let normalizedQuery = $derived($searchDraft.trim().toLowerCase());
+	let hasQuery = $derived(normalizedQuery.length > 0);
 
-	let achievementCandidates = $derived.by(() =>
-		$games.flatMap((g) =>
+	let achievementCandidates = $derived.by(() => {
+		if (!$commandPaletteOpen || !hasQuery) return [];
+		return $games.flatMap((g) =>
 			(g.achievements ?? []).map((a) => ({
 				gameId: g.id,
 				title: a.name || a.key,
@@ -41,37 +42,32 @@
 				achievementKey: a.key,
 				haystack: `${a.name || ''} ${a.desc || ''} ${g.name || ''}`.toLowerCase()
 			}))
-		)
-	);
+		);
+	});
 
 	let results = $derived.by((): PaletteItem[] => {
-		if (!normalizedQuery) {
-			return [...$games]
-				.sort((a, b) => {
-					const lastA = Math.max(...(a.achievements ?? []).map((x) => x.unlocked_time ?? 0), 0);
-					const lastB = Math.max(...(b.achievements ?? []).map((x) => x.unlocked_time ?? 0), 0);
-					return lastB - lastA;
-				})
-				.slice(0, 6)
-				.map((g) => {
-					const progress = computeGameProgress(g.achievements ?? [], g.achievement_groups);
-					return {
-						kind: 'game',
-						gameId: g.id,
-						title: g.name || g.id,
-						subtitle: `${progress.unlockedBase}/${progress.totalBase}`,
-						query: g.name || g.id,
-						iconUrl: getGameIconUrl(g),
-						pct: Math.round(progress.platinumPct)
-					};
-				});
+		if (!$commandPaletteOpen) return [];
+		const statsById = $librarySummary.statsById;
+		if (!hasQuery) {
+			return $librarySummary.recentlyPlayed.slice(0, 6).map((g) => {
+				const stats = statsById.get(g.id);
+				return {
+					kind: 'game',
+					gameId: g.id,
+					title: g.name || g.id,
+					subtitle: `${stats?.unlockedBase ?? 0}/${stats?.totalBase ?? 0}`,
+					query: g.name || g.id,
+					iconUrl: getGameIconUrl(g),
+					pct: Math.round(stats?.progress.platinumPct ?? 0)
+				};
+			});
 		}
 
 		const items: PaletteItem[] = $games
 			.filter((g) => `${g.name || ''} ${g.id}`.toLowerCase().includes(normalizedQuery))
 			.slice(0, 5)
 			.map((g) => {
-				const progress = computeGameProgress(g.achievements ?? [], g.achievement_groups);
+				const stats = statsById.get(g.id);
 				return {
 					kind: 'game',
 					gameId: g.id,
@@ -79,7 +75,7 @@
 					subtitle: $i18n.t('topbar.gameSubtitle', { id: g.id }),
 					query: g.name || g.id,
 					iconUrl: getGameIconUrl(g),
-					pct: Math.round(progress.platinumPct)
+					pct: Math.round(stats?.progress.platinumPct ?? 0)
 				};
 			});
 
@@ -154,18 +150,6 @@
 			close();
 		}
 	}
-
-	onMount(() => {
-		const onKey = (e: KeyboardEvent) => {
-			if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-				e.preventDefault();
-				if ($settingsOpen) return;
-				commandPaletteOpen.update((v) => !v);
-			}
-		};
-		window.addEventListener('keydown', onKey);
-		return () => window.removeEventListener('keydown', onKey);
-	});
 </script>
 
 {#if $commandPaletteOpen}

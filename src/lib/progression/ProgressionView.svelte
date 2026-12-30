@@ -1,16 +1,27 @@
+<script module lang="ts">
+	import type { Component } from 'svelte';
+
+	export type ProgressionTab = 'overview' | 'activity' | 'objectives' | 'journal' | 'compare';
+
+	const TAB_LOADERS: Record<ProgressionTab, () => Promise<{ default: Component }>> = {
+		overview: () => import('./OverviewTab.svelte'),
+		activity: () => import('./ActivityTab.svelte'),
+		objectives: () => import('./ObjectivesTab.svelte'),
+		journal: () => import('./JournalTab.svelte'),
+		compare: () => import('./CompareTab.svelte')
+	};
+
+	const tabComponentCache: Partial<Record<ProgressionTab, Component>> = {};
+	const tabLoadPromises: Partial<Record<ProgressionTab, Promise<Component>>> = {};
+</script>
+
 <script lang="ts">
 	// src/lib/progression/ProgressionView.svelte
 	import { onMount } from 'svelte';
 	import { SvelteURLSearchParams } from 'svelte/reactivity';
 	import FilterPills, { type FilterPillItem } from '$lib/components/FilterPills.svelte';
 	import { i18n } from '$lib/stores/i18n.js';
-	import OverviewTab from './OverviewTab.svelte';
-	import ActivityTab from './ActivityTab.svelte';
-	import ObjectivesTab from './ObjectivesTab.svelte';
-	import JournalTab from './JournalTab.svelte';
-	import CompareTab from './CompareTab.svelte';
-
-	export type ProgressionTab = 'overview' | 'activity' | 'objectives' | 'journal' | 'compare';
+	import { formatMediumDate } from '$lib/utils/dateFormat.js';
 
 	interface Props {
 		initialTab?: ProgressionTab;
@@ -37,6 +48,28 @@
 	let userTab = $state<ProgressionTab | null>(null);
 	let lastInitialTab = $state<ProgressionTab | null>(null);
 	let activeTab = $derived<ProgressionTab>(userTab ?? initialTab);
+	let loadedTabs = $state<Partial<Record<ProgressionTab, Component>>>({ ...tabComponentCache });
+
+	function loadTab(tab: ProgressionTab): Promise<Component> {
+		const cached = tabComponentCache[tab];
+		if (cached) {
+			if (!loadedTabs[tab]) loadedTabs[tab] = cached;
+			return Promise.resolve(cached);
+		}
+		const pending = tabLoadPromises[tab];
+		if (pending) return pending;
+		const promise = TAB_LOADERS[tab]()
+			.then((mod) => {
+				tabComponentCache[tab] = mod.default;
+				loadedTabs[tab] = mod.default;
+				return mod.default;
+			})
+			.finally(() => {
+				delete tabLoadPromises[tab];
+			});
+		tabLoadPromises[tab] = promise;
+		return promise;
+	}
 
 	$effect(() => {
 		if (lastInitialTab !== null && lastInitialTab !== initialTab) {
@@ -44,6 +77,14 @@
 		}
 		lastInitialTab = initialTab;
 	});
+
+	$effect(() => {
+		void loadTab(activeTab);
+	});
+
+	let ActiveComp = $derived<Component | null>(
+		loadedTabs[activeTab] ?? tabComponentCache[activeTab] ?? null
+	);
 
 	onMount(() => {
 		if (typeof window === 'undefined') return;
@@ -62,18 +103,20 @@
 		{ id: 'compare', label: $i18n.t('progression.tab.compare') }
 	]);
 
-	let todayLabel = $derived(
-		new Date().toLocaleDateString($i18n.locale, {
-			day: 'numeric',
-			month: 'short',
-			year: 'numeric'
-		})
-	);
+	let todayLabel = $derived(formatMediumDate(Math.floor(Date.now() / 1000), $i18n.locale));
 
 	function handleTabChange(id: string) {
 		const parsed = parseTab(id);
 		if (parsed) {
+			void loadTab(parsed);
 			userTab = parsed;
+		}
+	}
+
+	function handleTabHover(id: string) {
+		const parsed = parseTab(id);
+		if (parsed) {
+			void loadTab(parsed);
 		}
 	}
 </script>
@@ -90,6 +133,7 @@
 					items={tabItems}
 					activeId={activeTab}
 					onchange={handleTabChange}
+					onhover={handleTabHover}
 					ariaLabel={$i18n.t('progression.title')}
 				/>
 			</div>
@@ -98,16 +142,8 @@
 		<div class="progression-body" role="tabpanel">
 			{#key activeTab}
 				<div class="tab-panel">
-					{#if activeTab === 'overview'}
-						<OverviewTab />
-					{:else if activeTab === 'activity'}
-						<ActivityTab />
-					{:else if activeTab === 'objectives'}
-						<ObjectivesTab />
-					{:else if activeTab === 'journal'}
-						<JournalTab />
-					{:else if activeTab === 'compare'}
-						<CompareTab />
+					{#if ActiveComp}
+						<ActiveComp />
 					{/if}
 				</div>
 			{/key}
@@ -182,17 +218,15 @@
 		flex-direction: column;
 		gap: 20px;
 		min-width: 0;
-		animation: tabIn 240ms var(--ease-out);
+		animation: tabIn 70ms var(--ease-out);
 	}
 
 	@keyframes tabIn {
 		from {
 			opacity: 0;
-			transform: translateY(8px);
 		}
 		to {
 			opacity: 1;
-			transform: translateY(0);
 		}
 	}
 

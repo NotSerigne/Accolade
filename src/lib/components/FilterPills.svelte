@@ -11,6 +11,7 @@
 		items: FilterPillItem[];
 		activeId: string;
 		onchange: (id: string) => void;
+		onhover?: (id: string) => void;
 		size?: 'sm' | 'md';
 		variant?: 'surface' | 'floating';
 		ariaLabel?: string;
@@ -20,6 +21,7 @@
 		items,
 		activeId,
 		onchange,
+		onhover,
 		size = 'md',
 		variant = 'surface',
 		ariaLabel = 'Filters'
@@ -42,6 +44,8 @@
 			class="pill-btn"
 			class:active
 			onclick={() => onchange(item.id)}
+			onpointerenter={() => onhover?.(item.id)}
+			onfocus={() => onhover?.(item.id)}
 		>
 			<span class="pill-label">{item.label}</span>
 			{#if item.count !== undefined}

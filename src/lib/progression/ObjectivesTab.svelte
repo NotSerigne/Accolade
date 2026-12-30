@@ -2,22 +2,27 @@
 	// src/lib/progression/ObjectivesTab.svelte
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { get } from 'svelte/store';
-	import { invoke } from '@tauri-apps/api/core';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import {
 		games,
-		computeGameProgress,
+		librarySummary,
 		computeRemainingCompletionistHours,
 		formatRemainingTimeHours,
 		getGameIconUrl,
 		getRarityCssVar,
 		getRarityTier7,
 		getRarityTierIndex,
-		type Achievement,
-		type Game,
-		type HltbData
+		type Game
 	} from '$lib/stores/Games.js';
+	import { ensureHltbCache, hltbCache, prefetchHltbBatch } from '$lib/stores/dataCache.js';
+	import {
+		buildEasyAchievements,
+		buildRoulettePools,
+		type RouletteGameCandidate,
+		type RouletteAchievementCandidate,
+		type RouletteCandidate
+	} from '$lib/utils/progressionMetrics.js';
 	import { i18n, rarityLabelByIndex } from '$lib/stores/i18n.js';
 	import { achievementJumpIntent, searchQuery, settingsOpen } from '$lib/stores/ui.js';
 	import { selectedGameId } from '$lib/stores/selectedGame.js';
@@ -27,37 +32,10 @@
 	type SortMode = 'progression' | 'remaining' | 'remaining_time';
 	type RouletteMode = 'all' | 'game' | 'achievement';
 
-	type RouletteGameCandidate = {
-		id: string;
-		kind: 'game';
-		game: Game;
-		unlockedCount: number;
-		totalCount: number;
-		pct: number;
-		remainingHours: number | null;
-	};
-
-	type RouletteAchievementCandidate = {
-		id: string;
-		kind: 'achievement';
-		game: Game;
-		achievement: Achievement;
-		reasonType: 'progress' | 'accessible' | 'game';
-		reasonPct: number;
-		progressCurrent: number | null;
-		progressMax: number | null;
-		unlockedCount: number;
-		totalCount: number;
-		gamePct: number;
-		completionPct: number;
-	};
-
-	type RouletteCandidate = RouletteGameCandidate | RouletteAchievementCandidate;
-
 	const SPIN_STEP_DELAYS_MS = [55, 62, 70, 79, 89, 101, 114, 129, 146, 165, 186, 208];
 
 	let sortBy = $state<SortMode>('progression');
-	let hltbMap = $state<Record<string, HltbData>>({});
+	let hltbMap = $derived($hltbCache);
 
 	let rouletteOpen = $state(false);
 	let rouletteMode = $state<RouletteMode>('all');
@@ -88,50 +66,29 @@
 	onMount(() => {
 		let cancelled = false;
 
-		void (async () => {
-			let initialMap: Record<string, HltbData> = {};
-			try {
-				const cached = await invoke<Record<string, HltbData>>('get_cached_hltb_data');
-				if (cancelled) return;
-				if (cached && typeof cached === 'object') {
-					initialMap = cached;
-					hltbMap = cached;
-				}
-			} catch {
-				// Ignore cache load failure (e.g. non-Tauri preview)
-			}
-
+		void ensureHltbCache().then((cached) => {
+			if (cancelled) return;
+			const statsMap = get(librarySummary).statsById;
 			const missingCandidates = get(games)
 				.map((g) => {
-					const progress = computeGameProgress(g.achievements ?? [], g.achievement_groups);
+					const st = statsMap.get(g.id);
 					return {
-						game: g,
-						totalCount: progress.totalBase,
-						isPlatinum: progress.isPlatinum,
-						progression: progress.platinumPct
+						id: g.id,
+						name: g.name,
+						totalCount: st?.totalBase ?? 0,
+						isPlatinum: st?.isPlatinum ?? false,
+						progression: st?.progress.platinumPct ?? 0
 					};
 				})
-				.filter((item) => item.totalCount > 0 && !item.isPlatinum && !initialMap[item.game.id])
+				.filter((item) => item.totalCount > 0 && !item.isPlatinum && !cached[item.id])
 				.sort((a, b) => b.progression - a.progression)
-				.slice(0, 25);
+				.slice(0, 6)
+				.map(({ id, name }) => ({ id, name }));
 
-			for (const item of missingCandidates) {
-				if (cancelled) return;
-				try {
-					const fetched = await invoke<HltbData>('get_hltb_data', {
-						gameId: item.game.id,
-						gameName: item.game.name,
-						forceRefresh: false
-					});
-					if (cancelled) return;
-					if (fetched) {
-						hltbMap = { ...hltbMap, [item.game.id]: fetched };
-					}
-				} catch {
-					// Skip individual HLTB lookup errors cleanly
-				}
+			if (missingCandidates.length > 0) {
+				prefetchHltbBatch(missingCandidates, 6);
 			}
-		})();
+		});
 
 		return () => {
 			cancelled = true;
@@ -141,23 +98,24 @@
 	let incompleteGames = $derived.by(() =>
 		$games
 			.map((g) => {
-				const progress = computeGameProgress(g.achievements ?? [], g.achievement_groups);
-				const remaining = progress.totalBase - progress.unlockedBase;
+				const st = $librarySummary.statsById.get(g.id);
+				if (!st || st.totalBase <= 0 || st.isPlatinum) return null;
+				const remaining = st.totalBase - st.unlockedBase;
 				const remainingHours = computeRemainingCompletionistHours(
 					hltbMap[g.id]?.completionist_hours,
 					g.playtime_seconds ?? 0
 				);
 				return {
 					...g,
-					unlockedCount: progress.unlockedBase,
-					totalCount: progress.totalBase,
+					unlockedCount: st.unlockedBase,
+					totalCount: st.totalBase,
 					remainingCount: remaining,
-					progression: progress.platinumPct,
-					isPlatinum: progress.isPlatinum,
+					progression: st.progress.platinumPct,
+					isPlatinum: st.isPlatinum,
 					remainingHours
 				};
 			})
-			.filter((g) => g.totalCount > 0 && !g.isPlatinum)
+			.filter((g): g is NonNullable<typeof g> => g !== null)
 	);
 
 	let sortedGames = $derived.by(() => {
@@ -185,24 +143,7 @@
 			.slice(0, 6)
 	);
 
-	let easyAchievements = $derived.by(() => {
-		const locked = $games.flatMap((g) => {
-			const progress = computeGameProgress(g.achievements ?? [], g.achievement_groups);
-			return progress.sections
-				.filter((s) => !s.archived)
-				.flatMap((s) =>
-					s.achievements
-						.filter((a) => !a.unlocked && !a.archived)
-						.map((a) => ({ ...a, gameId: g.id, gameName: g.name }))
-				);
-		});
-		return locked
-			.sort(
-				(a, b) =>
-					(parseFloat(b.completionpercentage) || 0) - (parseFloat(a.completionpercentage) || 0)
-			)
-			.slice(0, 10);
-	});
+	let easyAchievements = $derived(buildEasyAchievements($games, $librarySummary.statsById, 10));
 
 	function getGameIcon(game: Game): string {
 		const url = getGameIconUrl(game);
@@ -213,123 +154,7 @@
 		return '';
 	}
 
-	let roulettePools = $derived.by(() => {
-		const startedGames: RouletteGameCandidate[] = [];
-		const unstartedGames: RouletteGameCandidate[] = [];
-		const primaryAchievements: RouletteAchievementCandidate[] = [];
-		const startedFallbackAchievements: RouletteAchievementCandidate[] = [];
-		const bestPerIncompleteGame = Object.create(null) as Record<
-			string,
-			RouletteAchievementCandidate
-		>;
-		const seenAchievementIds = Object.create(null) as Record<string, true>;
-
-		for (const game of $games) {
-			const progress = computeGameProgress(game.achievements ?? [], game.achievement_groups);
-			if (progress.totalBase <= 0 || progress.isPlatinum) continue;
-
-			const isStarted = progress.unlockedBase > 0;
-			const remainingHours = computeRemainingCompletionistHours(
-				hltbMap[game.id]?.completionist_hours,
-				game.playtime_seconds ?? 0
-			);
-			const gameCandidate: RouletteGameCandidate = {
-				id: `game:${game.id}`,
-				kind: 'game',
-				game,
-				unlockedCount: progress.unlockedBase,
-				totalCount: progress.totalBase,
-				pct: progress.platinumPct,
-				remainingHours
-			};
-
-			if (isStarted) {
-				startedGames.push(gameCandidate);
-			} else {
-				unstartedGames.push(gameCandidate);
-			}
-
-			for (const section of progress.sections) {
-				if (section.archived) continue;
-				for (const ach of section.achievements) {
-					if (ach.unlocked || ach.archived) continue;
-					const candidateId = `ach:${game.id}:${ach.key}`;
-					if (seenAchievementIds[candidateId]) continue;
-					seenAchievementIds[candidateId] = true;
-
-					const maxProg = ach.max_progress;
-					const hasTracked = typeof maxProg === 'number' && Number.isFinite(maxProg) && maxProg > 0;
-					const rawCurProg =
-						typeof ach.progress === 'number' && Number.isFinite(ach.progress) ? ach.progress : 0;
-					const ratio = hasTracked ? rawCurProg / maxProg : 0;
-					const meetsProgress = hasTracked && ratio >= 0.5;
-
-					const parsedCompletion = parseFloat(ach.completionpercentage);
-					const completionPct = Number.isFinite(parsedCompletion) ? parsedCompletion : 0;
-					const meetsAccessible = isStarted && completionPct >= 25;
-
-					const commonFields = {
-						id: candidateId,
-						kind: 'achievement' as const,
-						game,
-						achievement: ach,
-						progressCurrent: hasTracked ? Math.max(0, rawCurProg) : null,
-						progressMax: hasTracked ? maxProg : null,
-						unlockedCount: progress.unlockedBase,
-						totalCount: progress.totalBase,
-						gamePct: Math.round(progress.platinumPct),
-						completionPct
-					};
-
-					if (meetsProgress || meetsAccessible) {
-						primaryAchievements.push({
-							...commonFields,
-							reasonType: meetsProgress ? 'progress' : 'accessible',
-							reasonPct: meetsProgress
-								? Math.min(100, Math.round(ratio * 100))
-								: Number(completionPct.toFixed(1))
-						});
-						continue;
-					}
-
-					const fallbackCandidate: RouletteAchievementCandidate = {
-						...commonFields,
-						reasonType: completionPct > 0 ? 'accessible' : 'game',
-						reasonPct:
-							completionPct > 0
-								? Number(completionPct.toFixed(1))
-								: Math.round(progress.platinumPct)
-					};
-
-					if (isStarted) {
-						startedFallbackAchievements.push(fallbackCandidate);
-					}
-
-					const existingBest = bestPerIncompleteGame[game.id];
-					if (!existingBest || fallbackCandidate.completionPct > existingBest.completionPct) {
-						bestPerIncompleteGame[game.id] = fallbackCandidate;
-					}
-				}
-			}
-		}
-
-		const gameCandidates = startedGames.length > 0 ? startedGames : unstartedGames;
-
-		let achievementCandidates: RouletteAchievementCandidate[];
-		if (primaryAchievements.length > 0) {
-			achievementCandidates = primaryAchievements;
-		} else if (startedFallbackAchievements.length > 0) {
-			achievementCandidates = [...startedFallbackAchievements]
-				.sort((a, b) => b.completionPct - a.completionPct)
-				.slice(0, 12);
-		} else {
-			achievementCandidates = Object.values(bestPerIncompleteGame)
-				.sort((a, b) => b.completionPct - a.completionPct)
-				.slice(0, 12);
-		}
-
-		return { gameCandidates, achievementCandidates };
-	});
+	let roulettePools = $derived(buildRoulettePools($games, $librarySummary.statsById, hltbMap));
 
 	let currentPoolCount = $derived.by(() => {
 		const { gameCandidates, achievementCandidates } = roulettePools;

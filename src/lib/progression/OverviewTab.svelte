@@ -1,12 +1,11 @@
 <script lang="ts">
 	// src/lib/progression/OverviewTab.svelte
 	import { onDestroy, onMount, tick } from 'svelte';
-	import { invoke } from '@tauri-apps/api/core';
-	import { SvelteDate, SvelteMap, SvelteSet } from 'svelte/reactivity';
+	import { SvelteDate, SvelteSet } from 'svelte/reactivity';
 	import BentoCard from '$lib/components/BentoCard.svelte';
 	import {
 		games,
-		computeGameProgress,
+		librarySummary,
 		getGameIconUrl,
 		getRarityCssVar,
 		getRarityTier7,
@@ -15,38 +14,32 @@
 		totalPlaytimeSeconds,
 		formatPlaytime,
 		profileRank,
-		type Achievement,
 		type Game,
 		type GameProgressSummary,
 		type RarityTier7
 	} from '$lib/stores/Games.js';
+	import {
+		profileShowcaseCache,
+		ensureProfileShowcase,
+		saveProfileShowcase,
+		type ProfileShowcase,
+		type ShowcaseAchievementRef
+	} from '$lib/stores/dataCache.js';
 	import { customArtwork, getGameCoverCandidates } from '$lib/stores/customArtwork.js';
 	import { steamUser } from '$lib/stores/user.js';
 	import { settings } from '$lib/stores/settings.js';
 	import { settingsOpen } from '$lib/stores/ui.js';
 	import { i18n } from '$lib/stores/i18n.js';
 	import { getContrastTextForBg } from '$lib/utils/achievementHelpers.js';
-
-	interface ShowcaseAchievementRef {
-		game_id: string;
-		ach_key: string;
-	}
-
-	interface ProfileShowcase {
-		games: string[];
-		achievements: ShowcaseAchievementRef[];
-	}
+	import { formatWeekdayDate } from '$lib/utils/dateFormat.js';
+	import {
+		buildUnlockedByRarity,
+		type ShowcaseAchievementItem
+	} from '$lib/utils/progressionMetrics.js';
 
 	interface ShowcaseGameItem {
 		game: Game;
 		progress: GameProgressSummary;
-	}
-
-	interface ShowcaseAchievementItem {
-		game: Game;
-		ach: Achievement;
-		achKey: string;
-		rarityValue: number;
 	}
 
 	type ShowcasePickerState = {
@@ -68,19 +61,15 @@
 	};
 
 	let gameProgressList = $derived(
-		$games.map((game) => ({
-			game,
-			progress: computeGameProgress(game.achievements ?? [], game.achievement_groups)
-		}))
+		$games
+			.map((game) => {
+				const stats = $librarySummary.statsById.get(game.id);
+				return stats ? { game, progress: stats.progress } : null;
+			})
+			.filter((entry): entry is ShowcaseGameItem => entry !== null)
 	);
 
-	let totalPossibleAchievements = $derived(
-		gameProgressList.reduce(
-			(acc, { game, progress }) =>
-				acc + (game.achievements?.length ? progress.totalAll : game.achievements_total || 0),
-			0
-		)
-	);
+	let totalPossibleAchievements = $derived($librarySummary.totalPossibleAchievements);
 
 	let globalCompletionRate = $derived(
 		totalPossibleAchievements > 0
@@ -141,11 +130,7 @@
 			const d = new SvelteDate(todayStart.getTime() - i * dayMs);
 			buckets.push({
 				date: d,
-				label: d.toLocaleDateString($i18n.locale, {
-					weekday: 'short',
-					day: 'numeric',
-					month: 'short'
-				}),
+				label: formatWeekdayDate(d, $i18n.locale),
 				count: 0
 			});
 		}
@@ -179,8 +164,7 @@
 	});
 
 	// --- Profile Showcase state ---
-	let profileShowcase = $state<ProfileShowcase>({ games: [], achievements: [] });
-	let hasUserMutatedShowcase = false;
+	let profileShowcase = $derived($profileShowcaseCache.data);
 	let showcaseSaving = $state(false);
 	let isExportingPng = $state(false);
 	let showcaseToast = $state('');
@@ -193,47 +177,8 @@
 	let lastPickerTriggerEl: HTMLElement | null = null;
 	const failedImages = new SvelteSet<string>();
 
-	function normalizeShowcase(raw: Partial<ProfileShowcase> | null | undefined): ProfileShowcase {
-		const gamesList: string[] = [];
-		const seenGames = new SvelteSet<string>();
-		for (const rawId of raw?.games ?? []) {
-			const id = typeof rawId === 'string' ? rawId.trim() : '';
-			if (!id || seenGames.has(id)) continue;
-			seenGames.add(id);
-			gamesList.push(id);
-			if (gamesList.length >= 3) break;
-		}
-
-		const achList: ShowcaseAchievementRef[] = [];
-		const seenAchs = new SvelteSet<string>();
-		for (const item of raw?.achievements ?? []) {
-			const gameId = typeof item?.game_id === 'string' ? item.game_id.trim() : '';
-			const achKey = typeof item?.ach_key === 'string' ? item.ach_key.trim() : '';
-			if (!gameId || !achKey) continue;
-			const dedupKey = `${gameId}:${achKey.toLowerCase()}`;
-			if (seenAchs.has(dedupKey)) continue;
-			seenAchs.add(dedupKey);
-			achList.push({ game_id: gameId, ach_key: achKey });
-			if (achList.length >= 3) break;
-		}
-
-		return { games: gamesList, achievements: achList };
-	}
-
 	onMount(() => {
-		let cancelled = false;
-		void (async () => {
-			try {
-				const loaded = await invoke<ProfileShowcase>('get_profile_showcase');
-				if (cancelled || hasUserMutatedShowcase) return;
-				profileShowcase = normalizeShowcase(loaded);
-			} catch (err) {
-				console.error('Failed to load profile showcase:', err);
-			}
-		})();
-		return () => {
-			cancelled = true;
-		};
+		void ensureProfileShowcase();
 	});
 
 	onDestroy(() => {
@@ -298,69 +243,42 @@
 			.sort((a, b) => a.game.name.localeCompare(b.game.name))
 	);
 
-	let unlockedAchievementsByRarity = $derived.by<ShowcaseAchievementItem[]>(() => {
-		const seen = new SvelteSet<string>();
-		const items: ShowcaseAchievementItem[] = [];
-		for (const { game, progress } of gameProgressList) {
-			for (const section of progress.sections) {
-				for (const ach of section.achievements) {
-					if (!ach.unlocked) continue;
-					const achKey = (ach.key || ach.name).trim();
-					if (!achKey) continue;
-					const dedupId = `${game.id}:${achKey.toLowerCase()}`;
-					if (seen.has(dedupId)) continue;
-					seen.add(dedupId);
-					items.push({
-						game,
-						ach,
-						achKey,
-						rarityValue: parseRarityValue(ach.completionpercentage)
-					});
-				}
-			}
-		}
-		return items.sort((a, b) => {
-			if (a.rarityValue !== b.rarityValue) return a.rarityValue - b.rarityValue;
-			return (b.ach.unlocked_time ?? 0) - (a.ach.unlocked_time ?? 0);
-		});
-	});
+	let unlockedAchievementsByRarity = $derived<ShowcaseAchievementItem[]>(
+		buildUnlockedByRarity($games, $librarySummary.statsById)
+	);
 
 	let validShowcaseGames = $derived.by<ShowcaseGameItem[]>(() => {
-		const byId = new SvelteMap<string, ShowcaseGameItem>();
-		for (const item of platinumGameItems) {
-			byId.set(item.game.id, item);
-		}
 		const resolved: ShowcaseGameItem[] = [];
 		for (const gameId of profileShowcase.games) {
-			const match = byId.get(gameId);
-			if (match) resolved.push(match);
+			const game = $librarySummary.byId.get(gameId);
+			const stats = $librarySummary.statsById.get(gameId);
+			if (game && stats?.isPlatinum) {
+				resolved.push({ game, progress: stats.progress });
+			}
 			if (resolved.length >= 3) break;
 		}
 		return resolved;
 	});
 
 	let validShowcaseAchievements = $derived.by<ShowcaseAchievementItem[]>(() => {
-		const byGameId = new SvelteMap<string, ShowcaseGameItem>();
-		for (const entry of gameProgressList) {
-			byGameId.set(entry.game.id, entry);
-		}
 		const resolved: ShowcaseAchievementItem[] = [];
 		const seen = new SvelteSet<string>();
 
 		for (const ref of profileShowcase.achievements) {
-			const entry = byGameId.get(ref.game_id);
-			if (!entry) continue;
+			const game = $librarySummary.byId.get(ref.game_id);
+			const stats = $librarySummary.statsById.get(ref.game_id);
+			if (!game || !stats) continue;
 			const targetKey = ref.ach_key.trim().toLowerCase();
 			if (!targetKey) continue;
 
-			const sectionPool = entry.progress.sections.flatMap((s) => s.achievements);
+			const sectionPool = stats.progress.sections.flatMap((s) => s.achievements);
 			const matchAch =
 				sectionPool.find(
 					(a) =>
 						a.unlocked &&
 						((a.key || a.name).toLowerCase() === targetKey || a.name.toLowerCase() === targetKey)
 				) ??
-				(entry.game.achievements ?? []).find(
+				(game.achievements ?? []).find(
 					(a) =>
 						a.unlocked &&
 						((a.key || a.name).toLowerCase() === targetKey || a.name.toLowerCase() === targetKey)
@@ -368,12 +286,12 @@
 
 			if (!matchAch) continue;
 			const achKey = matchAch.key || matchAch.name;
-			const dedupKey = `${entry.game.id}:${achKey.toLowerCase()}`;
+			const dedupKey = `${game.id}:${achKey.toLowerCase()}`;
 			if (seen.has(dedupKey)) continue;
 			seen.add(dedupKey);
 
 			resolved.push({
-				game: entry.game,
+				game,
 				ach: matchAch,
 				achKey,
 				rarityValue: parseRarityValue(matchAch.completionpercentage)
@@ -408,13 +326,9 @@
 	}
 
 	async function persistShowcase(next: ProfileShowcase) {
-		hasUserMutatedShowcase = true;
-		const normalized = normalizeShowcase(next);
-		profileShowcase = normalized;
 		showcaseSaving = true;
 		try {
-			const saved = await invoke<ProfileShowcase>('set_profile_showcase', { showcase: normalized });
-			profileShowcase = normalizeShowcase(saved);
+			await saveProfileShowcase(next);
 		} catch (err) {
 			console.error('Failed to save profile showcase:', err);
 		} finally {

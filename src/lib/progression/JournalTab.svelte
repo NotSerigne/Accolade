@@ -1,13 +1,65 @@
+<script module lang="ts">
+	const weekdayFmtCache: Record<string, Intl.DateTimeFormat> = {};
+	const fullDateFmtCache: Record<string, Intl.DateTimeFormat> = {};
+	const timeFmtCache: Record<string, Intl.DateTimeFormat> = {};
+
+	function getWeekdayFmt(locale: string): Intl.DateTimeFormat {
+		const key = locale || 'default';
+		let fmt = weekdayFmtCache[key];
+		if (!fmt) {
+			fmt = new Intl.DateTimeFormat(locale || undefined, { weekday: 'short' });
+			weekdayFmtCache[key] = fmt;
+		}
+		return fmt;
+	}
+
+	function getFullDateFmt(locale: string): Intl.DateTimeFormat {
+		const key = locale || 'default';
+		let fmt = fullDateFmtCache[key];
+		if (!fmt) {
+			fmt = new Intl.DateTimeFormat(locale || undefined, {
+				weekday: 'long',
+				day: 'numeric',
+				month: 'long',
+				year: 'numeric'
+			});
+			fullDateFmtCache[key] = fmt;
+		}
+		return fmt;
+	}
+
+	function getTimeFmt(locale: string): Intl.DateTimeFormat {
+		const key = locale || 'default';
+		let fmt = timeFmtCache[key];
+		if (!fmt) {
+			fmt = new Intl.DateTimeFormat(locale || undefined, {
+				hour: '2-digit',
+				minute: '2-digit'
+			});
+			timeFmtCache[key] = fmt;
+		}
+		return fmt;
+	}
+
+	function dayKeyFromSec(sec: number): string {
+		const d = new Date(sec * 1000);
+		if (Number.isNaN(d.getTime())) return '1970-01-01';
+		const y = d.getFullYear();
+		const m = String(d.getMonth() + 1).padStart(2, '0');
+		const day = String(d.getDate()).padStart(2, '0');
+		return `${y}-${m}-${day}`;
+	}
+</script>
+
 <script lang="ts">
 	// src/lib/progression/JournalTab.svelte
-	import { onDestroy, onMount } from 'svelte';
-	import { SvelteDate, SvelteSet } from 'svelte/reactivity';
-	import { invoke } from '@tauri-apps/api/core';
-	import { listen } from '@tauri-apps/api/event';
+	import { onMount } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import {
 		games,
+		librarySummary,
 		getGameIconUrl,
 		getRarityCssVar,
 		getRarityTier7,
@@ -15,18 +67,21 @@
 		type Achievement,
 		type Game
 	} from '$lib/stores/Games.js';
+	import {
+		pinnedAchievementsCache,
+		ensureAllPinned,
+		togglePinnedCached,
+		initPinnedListener,
+		playSessionsCache,
+		ensurePlaySessions,
+		initPlaySessionsListener,
+		type PlaySession
+	} from '$lib/stores/dataCache.js';
+	import { toLocalDateKey } from '$lib/utils/progressionMetrics.js';
 	import { selectedGameId } from '$lib/stores/selectedGame.js';
 	import { achievementJumpIntent } from '$lib/stores/ui.js';
 	import { i18n, rarityLabelByIndex } from '$lib/stores/i18n.js';
 	import BentoCard from '$lib/components/BentoCard.svelte';
-
-	interface PlaySession {
-		appid: number;
-		game_id: string;
-		started_at: number;
-		duration_seconds: number;
-		unlocked_achievements: string[];
-	}
 
 	type PinnedItem = {
 		game: Game;
@@ -35,20 +90,20 @@
 
 	type AchievementEvent = {
 		type: 'achievement';
-		date: Date;
+		timestampSec: number;
 		achievement: Achievement;
 		game: Game;
 	};
 
 	type CompletionEvent = {
 		type: 'completion';
-		date: Date;
+		timestampSec: number;
 		game: Game;
 	};
 
 	type SessionEvent = {
 		type: 'session';
-		date: Date;
+		timestampSec: number;
 		session: PlaySession;
 		game: Game | null;
 		gameName: string;
@@ -77,6 +132,7 @@
 
 	type EventGroup = {
 		dateKey: string;
+		firstTimestampSec: number;
 		dateLabel: string;
 		achievementCount: number;
 		sessionSeconds: number;
@@ -84,58 +140,13 @@
 	};
 
 	let selectedFilter = $state('all');
-	let pinnedMap = $state<Record<string, string[]>>({});
-	let playSessions = $state<PlaySession[]>([]);
-
-	let disposed = false;
-	let unlistenPins: (() => void) | null = null;
-	let unlistenSessions: (() => void) | null = null;
-
-	function mergePlaySessions(existing: PlaySession[], incoming: PlaySession[]): PlaySession[] {
-		const byKey: Record<string, PlaySession> = {};
-		for (const s of existing) {
-			byKey[`${s.started_at}:${s.appid}:${s.game_id}`] = s;
-		}
-		for (const s of incoming) {
-			byKey[`${s.started_at}:${s.appid}:${s.game_id}`] = s;
-		}
-		return Object.values(byKey).sort((a, b) => b.started_at - a.started_at);
-	}
-
-	async function loadAllPins() {
-		try {
-			const res = await invoke<Record<string, string[]>>('get_all_pinned_achievements');
-			if (!disposed) {
-				pinnedMap = res ?? {};
-			}
-		} catch {
-			if (!disposed) {
-				pinnedMap = {};
-			}
-		}
-	}
-
-	async function loadPlaySessions() {
-		try {
-			const res = await invoke<PlaySession[]>('get_play_sessions');
-			if (!disposed && Array.isArray(res)) {
-				playSessions = mergePlaySessions(playSessions, res);
-			}
-		} catch {
-			if (!disposed) {
-				playSessions = [];
-			}
-		}
-	}
+	let pinnedMap = $derived($pinnedAchievementsCache);
+	let playSessions = $derived($playSessionsCache.items);
 
 	async function unpinAchievement(gameId: string, achKey: string, event: MouseEvent) {
 		event.stopPropagation();
 		try {
-			const updated = await invoke<string[]>('toggle_pinned_achievement', {
-				gameId,
-				achKey
-			});
-			pinnedMap = { ...pinnedMap, [gameId]: updated };
+			await togglePinnedCached(gameId, achKey);
 		} catch (e) {
 			console.error(e);
 		}
@@ -172,27 +183,14 @@
 		return `${hours}h${String(mins).padStart(2, '0')}`;
 	}
 
-	function toLocalDayKey(date: Date): string {
-		const y = date.getFullYear();
-		const m = String(date.getMonth() + 1).padStart(2, '0');
-		const d = String(date.getDate()).padStart(2, '0');
-		return `${y}-${m}-${d}`;
-	}
-
-	function resolveSessionGame(session: PlaySession, gamesList: Game[]): Game | null {
+	function resolveSessionGame(session: PlaySession): Game | null {
 		if (session.game_id) {
-			const byId = gamesList.find((g) => g.id === session.game_id);
+			const byId = $librarySummary.byId.get(session.game_id);
 			if (byId) return byId;
 		}
 		if (session.appid > 0) {
-			const steamMatch = gamesList.find(
-				(g) =>
-					g.steam_id === session.appid &&
-					g.source.type === 'Emulator' &&
-					g.source.value.toLowerCase() === 'steam'
-			);
-			if (steamMatch) return steamMatch;
-			return gamesList.find((g) => g.steam_id === session.appid) ?? null;
+			const bySteam = $librarySummary.bySteamId.get(session.appid);
+			if (bySteam) return bySteam;
 		}
 		return null;
 	}
@@ -250,8 +248,9 @@
 		}
 	}
 
-	function formatTime(date: Date): string {
-		return date.toLocaleTimeString($i18n.locale, { hour: '2-digit', minute: '2-digit' });
+	function formatTime(timestampSec: number): string {
+		if (!timestampSec || !Number.isFinite(timestampSec)) return '';
+		return getTimeFmt($i18n.locale).format(timestampSec * 1000);
 	}
 
 	function parseRarityPct(raw?: string | null): number | null {
@@ -261,50 +260,10 @@
 	}
 
 	onMount(() => {
-		void loadAllPins();
-		void loadPlaySessions();
-
-		try {
-			void listen<{ game_id: string; pins: string[] }>('pinned-achievements-updated', (ev) => {
-				if (ev.payload?.game_id) {
-					pinnedMap = { ...pinnedMap, [ev.payload.game_id]: ev.payload.pins ?? [] };
-				}
-			})
-				.then((fn) => {
-					if (disposed) fn();
-					else unlistenPins = fn;
-				})
-				.catch(() => {
-					// Ignore outside Tauri runtime
-				});
-		} catch {
-			// Ignore outside Tauri runtime
-		}
-
-		try {
-			void listen<PlaySession>('play-session-recorded', (ev) => {
-				if (ev.payload && typeof ev.payload.started_at === 'number') {
-					playSessions = mergePlaySessions(playSessions, [ev.payload]);
-				}
-			})
-				.then((fn) => {
-					if (disposed) fn();
-					else unlistenSessions = fn;
-				})
-				.catch(() => {
-					// Ignore outside Tauri runtime
-				});
-		} catch {
-			// Ignore outside Tauri runtime
-		}
-	});
-
-	onDestroy(() => {
-		disposed = true;
-		unlistenPins?.();
-		unlistenSessions?.();
-		unlistenPins = null;
-		unlistenSessions = null;
+		initPinnedListener();
+		initPlaySessionsListener();
+		void ensureAllPinned();
+		void ensurePlaySessions();
 	});
 
 	let pinnedAchievements = $derived.by((): PinnedItem[] => {
@@ -324,9 +283,8 @@
 	});
 
 	let resolvedSessions = $derived.by((): ResolvedPlaySession[] => {
-		const gamesList = $games;
 		return playSessions.map((session) => {
-			const game = resolveSessionGame(session, gamesList);
+			const game = resolveSessionGame(session);
 			const unlockedAchievements = resolveSessionUnlockedAchievements(session, game);
 			const rawCount = session.unlocked_achievements?.length ?? 0;
 			return {
@@ -347,30 +305,24 @@
 	});
 
 	let chart7d = $derived.by(() => {
-		const now = new SvelteDate();
-		const todayKey = toLocalDayKey(now);
+		const nowMs = Date.now();
+		const now = new Date(nowMs);
+		const todayKey = dayKeyFromSec(Math.floor(nowMs / 1000));
 		const totalsByDay: Record<string, number> = {};
 
 		for (const { session } of filteredSessions) {
 			if (!Number.isFinite(session.started_at) || session.started_at <= 0) continue;
-			const d = new SvelteDate(session.started_at * 1000);
-			if (Number.isNaN(d.getTime())) continue;
-			const key = toLocalDayKey(d);
+			const key = dayKeyFromSec(session.started_at);
 			totalsByDay[key] = (totalsByDay[key] ?? 0) + Math.max(0, session.duration_seconds || 0);
 		}
 
-		const weekdayFmt = new Intl.DateTimeFormat($i18n.locale, { weekday: 'short' });
-		const fullDateFmt = new Intl.DateTimeFormat($i18n.locale, {
-			weekday: 'long',
-			day: 'numeric',
-			month: 'long',
-			year: 'numeric'
-		});
+		const weekdayFmt = getWeekdayFmt($i18n.locale);
+		const fullDateFmt = getFullDateFmt($i18n.locale);
 
 		const rawDays: Omit<ChartDay, 'heightPx'>[] = [];
 		for (let offset = 6; offset >= 0; offset--) {
-			const d = new SvelteDate(now.getFullYear(), now.getMonth(), now.getDate() - offset);
-			const key = toLocalDayKey(d);
+			const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
+			const key = toLocalDateKey(d);
 			rawDays.push({
 				key,
 				weekday: weekdayFmt.format(d),
@@ -400,38 +352,42 @@
 	let allEvents = $derived.by((): JournalEvent[] => {
 		const events: JournalEvent[] = [];
 
-		$games.forEach((g) => {
-			if (selectedFilter !== 'all' && g.id !== selectedFilter) return;
+		for (const g of $games) {
+			if (selectedFilter !== 'all' && g.id !== selectedFilter) continue;
 
-			(g.achievements ?? [])
-				.filter((a) => a.unlocked)
-				.forEach((a) => {
-					events.push({
-						type: 'achievement',
-						date: new SvelteDate((a.unlocked_time ?? 0) * 1000),
-						achievement: a,
-						game: g
-					});
-				});
-
-			const total = g.achievements_total || g.achievements?.length || 0;
-			const unlocked = g.achievements?.filter((a) => a.unlocked) ?? [];
-			if (total > 0 && unlocked.length === total) {
-				const lastUnlockedTime = Math.max(...unlocked.map((a) => a.unlocked_time ?? 0));
+			const achs = g.achievements ?? [];
+			let unlockedCount = 0;
+			let lastUnlockedTime = 0;
+			for (let i = 0; i < achs.length; i += 1) {
+				const a = achs[i];
+				if (!a.unlocked) continue;
+				const ts = a.unlocked_time ?? 0;
+				unlockedCount += 1;
+				if (ts > lastUnlockedTime) lastUnlockedTime = ts;
 				events.push({
-					type: 'completion',
-					date: new SvelteDate(lastUnlockedTime * 1000),
+					type: 'achievement',
+					timestampSec: ts,
+					achievement: a,
 					game: g
 				});
 			}
-		});
+
+			const total = g.achievements_total || achs.length || 0;
+			if (total > 0 && unlockedCount === total) {
+				events.push({
+					type: 'completion',
+					timestampSec: lastUnlockedTime,
+					game: g
+				});
+			}
+		}
 
 		for (const item of filteredSessions) {
 			const endTimestamp =
 				item.session.started_at + Math.max(0, item.session.duration_seconds || 0);
 			events.push({
 				type: 'session',
-				date: new SvelteDate(endTimestamp * 1000),
+				timestampSec: endTimestamp,
 				session: item.session,
 				game: item.game,
 				gameName: item.gameName,
@@ -440,42 +396,81 @@
 			});
 		}
 
-		return events.sort((a, b) => b.date.getTime() - a.date.getTime());
+		return events.sort((a, b) => b.timestampSec - a.timestampSec);
 	});
 
-	let groupedEvents = $derived.by((): EventGroup[] => {
-		const groups: EventGroup[] = [];
-		const byKey: Record<string, EventGroup> = {};
-		const dateFmt = new Intl.DateTimeFormat($i18n.locale, {
-			weekday: 'long',
-			day: 'numeric',
-			month: 'long',
-			year: 'numeric'
-		});
+	const EVENT_BATCH_SIZE = 60;
+	let visibleEventLimit = $state(EVENT_BATCH_SIZE);
 
-		for (const e of allEvents) {
-			const dateKey = toLocalDayKey(e.date);
-			let group = byKey[dateKey];
-			if (!group) {
-				group = {
+	$effect(() => {
+		void selectedFilter;
+		visibleEventLimit = EVENT_BATCH_SIZE;
+	});
+
+	let visibleTimeline = $derived.by((): { groups: EventGroup[]; hasMore: boolean } => {
+		const groups: EventGroup[] = [];
+		const dateFmt = getFullDateFmt($i18n.locale);
+		let currentGroup: EventGroup | null = null;
+		let renderedEvents = 0;
+		let hasMore = false;
+
+		for (let i = 0; i < allEvents.length; i += 1) {
+			const e = allEvents[i];
+			const dateKey = dayKeyFromSec(e.timestampSec);
+
+			if (!currentGroup || currentGroup.dateKey !== dateKey) {
+				if (renderedEvents >= visibleEventLimit) {
+					hasMore = true;
+					break;
+				}
+				currentGroup = {
 					dateKey,
-					dateLabel: dateFmt.format(e.date).toUpperCase(),
+					firstTimestampSec: e.timestampSec,
+					dateLabel: dateFmt.format(e.timestampSec * 1000).toUpperCase(),
 					achievementCount: 0,
 					sessionSeconds: 0,
 					events: []
 				};
-				byKey[dateKey] = group;
-				groups.push(group);
+				groups.push(currentGroup);
 			}
+
 			if (e.type === 'achievement') {
-				group.achievementCount += 1;
+				currentGroup.achievementCount += 1;
 			} else if (e.type === 'session') {
-				group.sessionSeconds += Math.max(0, e.session.duration_seconds || 0);
+				currentGroup.sessionSeconds += Math.max(0, e.session.duration_seconds || 0);
 			}
-			group.events.push(e);
+
+			if (renderedEvents < visibleEventLimit) {
+				currentGroup.events.push(e);
+				renderedEvents += 1;
+			} else {
+				hasMore = true;
+			}
 		}
-		return groups;
+
+		return { groups, hasMore };
 	});
+
+	let visibleGroups = $derived(visibleTimeline.groups);
+	let hasMoreGroups = $derived(visibleTimeline.hasMore);
+
+	function observeLoadMore(node: HTMLElement) {
+		if (typeof IntersectionObserver === 'undefined') return;
+		const observer = new IntersectionObserver(
+			(entries) => {
+				if (entries.some((entry) => entry.isIntersecting)) {
+					visibleEventLimit += EVENT_BATCH_SIZE;
+				}
+			},
+			{ rootMargin: '400px 0px' }
+		);
+		observer.observe(node);
+		return {
+			destroy() {
+				observer.disconnect();
+			}
+		};
+	}
 </script>
 
 <div class="journal-tab">
@@ -690,9 +685,9 @@
 		</BentoCard>
 	{/if}
 
-	{#if groupedEvents.length > 0}
+	{#if visibleGroups.length > 0}
 		<div class="timeline">
-			{#each groupedEvents as group (group.dateKey)}
+			{#each visibleGroups as group (group.dateKey)}
 				<section class="day-group">
 					<header class="day-header">
 						<h3 class="date-label">{group.dateLabel}</h3>
@@ -835,7 +830,7 @@
 									</div>
 
 									<div class="event-meta tabular-nums">
-										<span class="event-time">{formatTime(event.date)}</span>
+										<span class="event-time">{formatTime(event.timestampSec)}</span>
 										<span class="session-duration">
 											{formatSessionDuration(event.session.duration_seconds)}
 										</span>
@@ -915,7 +910,7 @@
 									</div>
 
 									<div class="event-meta tabular-nums">
-										<span class="event-time">{formatTime(event.date)}</span>
+										<span class="event-time">{formatTime(event.timestampSec)}</span>
 										{#if pctVal !== null}
 											<span class="rarity-metric" title={rarityLabel}>
 												<span class="rarity-dot" style:background={rarityColor} aria-hidden="true"
@@ -970,7 +965,7 @@
 									</div>
 
 									<div class="event-meta tabular-nums">
-										<span class="event-time">{formatTime(event.date)}</span>
+										<span class="event-time">{formatTime(event.timestampSec)}</span>
 										<span class="platinum-pill">100%</span>
 									</div>
 								</button>
@@ -980,6 +975,9 @@
 				</section>
 			{/each}
 		</div>
+		{#if hasMoreGroups}
+			<div class="load-more-sentinel" aria-hidden="true" use:observeLoadMore></div>
+		{/if}
 	{:else if pinnedAchievements.length === 0}
 		<BentoCard>
 			<p class="empty-copy">{$i18n.t('journal.empty')}</p>
@@ -988,6 +986,12 @@
 </div>
 
 <style>
+	.load-more-sentinel {
+		width: 100%;
+		height: 1px;
+		pointer-events: none;
+	}
+
 	.journal-tab {
 		display: flex;
 		flex-direction: column;

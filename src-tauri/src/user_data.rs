@@ -225,12 +225,22 @@ impl UserData {
 }
 
 static USER_DATA_IO_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+static USER_DATA_CACHE: OnceLock<Mutex<Option<(PathBuf, UserData)>>> = OnceLock::new();
 
 fn io_lock() -> MutexGuard<'static, ()> {
     USER_DATA_IO_LOCK
         .get_or_init(|| Mutex::new(()))
         .lock()
         .unwrap_or_else(|e| e.into_inner())
+}
+
+fn memory_cache() -> &'static Mutex<Option<(PathBuf, UserData)>> {
+    USER_DATA_CACHE.get_or_init(|| Mutex::new(None))
+}
+
+pub fn invalidate_cache() {
+    let _guard = io_lock();
+    *memory_cache().lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 fn get_user_data_path(app_handle: &AppHandle) -> PathBuf {
@@ -274,6 +284,7 @@ fn save_unlocked(path: &Path, data: &UserData) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
 fn update_at_path<F, R>(path: &Path, f: F) -> Result<R, String>
 where
     F: FnOnce(&mut UserData) -> Result<R, String>,
@@ -288,13 +299,25 @@ where
 pub fn load_user_data(app_handle: &AppHandle) -> UserData {
     let _guard = io_lock();
     let path = get_user_data_path(app_handle);
-    load_unlocked(&path)
+    {
+        let cached = memory_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((cached_path, data)) = cached.as_ref() {
+            if cached_path == &path {
+                return data.clone();
+            }
+        }
+    }
+    let data = load_unlocked(&path);
+    *memory_cache().lock().unwrap_or_else(|e| e.into_inner()) = Some((path, data.clone()));
+    data
 }
 
 pub fn save_user_data(app_handle: &AppHandle, data: &UserData) -> Result<(), String> {
     let _guard = io_lock();
     let path = get_user_data_path(app_handle);
-    save_unlocked(&path, data)
+    save_unlocked(&path, data)?;
+    *memory_cache().lock().unwrap_or_else(|e| e.into_inner()) = Some((path, data.clone()));
+    Ok(())
 }
 
 /// Atomically loads `UserData`, applies `f`, and persists changes under `USER_DATA_IO_LOCK`.
@@ -302,8 +325,20 @@ pub fn update<F, R>(app: &AppHandle, f: F) -> Result<R, String>
 where
     F: FnOnce(&mut UserData) -> Result<R, String>,
 {
+    let _guard = io_lock();
     let path = get_user_data_path(app);
-    update_at_path(&path, f)
+    let cached_data = {
+        let cached = memory_cache().lock().unwrap_or_else(|e| e.into_inner());
+        cached
+            .as_ref()
+            .filter(|(cached_path, _)| cached_path == &path)
+            .map(|(_, data)| data.clone())
+    };
+    let mut data = cached_data.unwrap_or_else(|| load_unlocked(&path));
+    let res = f(&mut data)?;
+    save_unlocked(&path, &data)?;
+    *memory_cache().lock().unwrap_or_else(|e| e.into_inner()) = Some((path, data));
+    Ok(res)
 }
 
 #[cfg(test)]

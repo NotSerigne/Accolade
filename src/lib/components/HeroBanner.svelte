@@ -4,8 +4,11 @@
 	import type { Game } from '$lib/stores/Games.js';
 	import {
 		customArtwork,
+		filterAvailableUrls,
 		getGameHeroCandidates,
-		getGameLogoCandidates
+		getGameLogoCandidates,
+		isArtworkUrlFailed,
+		markArtworkUrlFailed
 	} from '$lib/stores/customArtwork.js';
 	import { i18n } from '$lib/stores/i18n.js';
 
@@ -37,9 +40,15 @@
 	let logoIndex = $state(0);
 	let heroLoaded = $state(false);
 	let logoLoaded = $state(false);
+	let heroInstant = $state(false);
+	let logoInstant = $state(false);
 
-	let heroCandidates = $derived(game ? getGameHeroCandidates(game, $customArtwork[game.id]) : []);
-	let logoCandidates = $derived(game ? getGameLogoCandidates(game, $customArtwork[game.id]) : []);
+	let heroCandidates = $derived(
+		game ? filterAvailableUrls(getGameHeroCandidates(game, $customArtwork[game.id])) : []
+	);
+	let logoCandidates = $derived(
+		game ? filterAvailableUrls(getGameLogoCandidates(game, $customArtwork[game.id])) : []
+	);
 	let heroSrc = $derived(heroCandidates[heroIndex] ?? '');
 	let logoSrc = $derived(logoCandidates[logoIndex] ?? '');
 
@@ -47,22 +56,52 @@
 		void heroCandidates;
 		heroIndex = 0;
 		heroLoaded = false;
+		heroInstant = false;
 	});
 
 	$effect(() => {
 		void logoCandidates;
 		logoIndex = 0;
 		logoLoaded = false;
+		logoInstant = false;
 	});
 
+	function markIfCached(node: HTMLImageElement, onReady: () => void) {
+		if (node.complete && node.naturalWidth > 0) {
+			onReady();
+		}
+		return {
+			update(nextOnReady: () => void) {
+				onReady = nextOnReady;
+				if (node.complete && node.naturalWidth > 0) {
+					onReady();
+				}
+			}
+		};
+	}
+
 	function handleHeroError() {
+		const failed = heroCandidates[heroIndex];
+		if (failed) markArtworkUrlFailed(failed);
 		heroLoaded = false;
-		if (heroIndex < heroCandidates.length) heroIndex += 1;
+		heroInstant = false;
+		let next = heroIndex + 1;
+		while (next < heroCandidates.length && isArtworkUrlFailed(heroCandidates[next])) {
+			next += 1;
+		}
+		heroIndex = next;
 	}
 
 	function handleLogoError() {
+		const failed = logoCandidates[logoIndex];
+		if (failed) markArtworkUrlFailed(failed);
 		logoLoaded = false;
-		if (logoIndex < logoCandidates.length) logoIndex += 1;
+		logoInstant = false;
+		let next = logoIndex + 1;
+		while (next < logoCandidates.length && isArtworkUrlFailed(logoCandidates[next])) {
+			next += 1;
+		}
+		logoIndex = next;
 	}
 </script>
 
@@ -74,7 +113,13 @@
 				alt=""
 				class="hero-bg"
 				class:is-loaded={heroLoaded}
+				class:is-instant={heroInstant}
+				fetchpriority="high"
 				decoding="async"
+				use:markIfCached={() => {
+					heroLoaded = true;
+					heroInstant = true;
+				}}
 				onload={() => (heroLoaded = true)}
 				onerror={handleHeroError}
 			/>
@@ -92,57 +137,60 @@
 		{/if}
 
 		{#if game}
-			{#key game.id}
-				<div class="hero-content">
-					<div class="hero-identity">
-						{#if logoSrc}
-							{#key logoSrc}
-								<img
-									src={logoSrc}
-									alt={game.name || game.id}
-									class="hero-logo"
-									class:is-loaded={logoLoaded}
-									onload={() => (logoLoaded = true)}
-									onerror={handleLogoError}
-								/>
-							{/key}
-						{/if}
-						{#if !logoSrc || !logoLoaded}
-							<h1 class="hero-title">{game.name || game.id}</h1>
-						{/if}
-					</div>
-
-					{#if metaParts.length > 0 || isRunning}
-						<p class="hero-meta tabular-nums">
-							{#if isRunning}
-								<span class="running-indicator">
-									<span class="running-dot" aria-hidden="true"></span>
-									<span>{$i18n.t('topbar.playing')}</span>
-								</span>
-								{#if metaParts.length > 0}<span class="meta-sep">•</span>{/if}
-							{/if}
-							{#each metaParts as part, idx (idx)}
-								{#if idx > 0}<span class="meta-sep">•</span>{/if}
-								<span>{part}</span>
-							{/each}
-						</p>
+			<div class="hero-content">
+				<div class="hero-identity">
+					{#if logoSrc}
+						{#key logoSrc}
+							<img
+								src={logoSrc}
+								alt={game.name || game.id}
+								class="hero-logo"
+								class:is-loaded={logoLoaded}
+								class:is-instant={logoInstant}
+								use:markIfCached={() => {
+									logoLoaded = true;
+									logoInstant = true;
+								}}
+								onload={() => (logoLoaded = true)}
+								onerror={handleLogoError}
+							/>
+						{/key}
 					{/if}
-
-					{#if tags.length > 0}
-						<div class="hero-tags">
-							{#each tags as tag (tag)}
-								<span class="hero-tag">{tag}</span>
-							{/each}
-						</div>
-					{/if}
-
-					{#if actions}
-						<div class="hero-actions">
-							{@render actions()}
-						</div>
+					{#if !logoSrc || !logoLoaded}
+						<h1 class="hero-title">{game.name || game.id}</h1>
 					{/if}
 				</div>
-			{/key}
+
+				{#if metaParts.length > 0 || isRunning}
+					<p class="hero-meta tabular-nums">
+						{#if isRunning}
+							<span class="running-indicator">
+								<span class="running-dot" aria-hidden="true"></span>
+								<span>{$i18n.t('topbar.playing')}</span>
+							</span>
+							{#if metaParts.length > 0}<span class="meta-sep">•</span>{/if}
+						{/if}
+						{#each metaParts as part, idx (idx)}
+							{#if idx > 0}<span class="meta-sep">•</span>{/if}
+							<span>{part}</span>
+						{/each}
+					</p>
+				{/if}
+
+				{#if tags.length > 0}
+					<div class="hero-tags">
+						{#each tags as tag (tag)}
+							<span class="hero-tag">{tag}</span>
+						{/each}
+					</div>
+				{/if}
+
+				{#if actions}
+					<div class="hero-actions">
+						{@render actions()}
+					</div>
+				{/if}
+			</div>
 		{:else if empty}
 			<div class="hero-empty">
 				{@render empty()}
@@ -181,17 +229,17 @@
 		object-fit: cover;
 		object-position: center 22%;
 		opacity: 0;
-		transform: scale(1.015);
-		transition:
-			opacity 0.55s var(--ease-out),
-			transform 0.9s var(--ease-out);
+		transition: opacity 120ms var(--ease-out);
 		pointer-events: none;
 		user-select: none;
 	}
 
 	.hero-bg.is-loaded {
 		opacity: 0.72;
-		transform: scale(1);
+	}
+
+	.hero-bg.is-instant {
+		transition: none;
 	}
 
 	.hero-fade-left {
@@ -269,11 +317,9 @@
 	@keyframes heroContentIn {
 		from {
 			opacity: 0;
-			transform: translateY(10px);
 		}
 		to {
 			opacity: 1;
-			transform: none;
 		}
 	}
 
@@ -283,7 +329,7 @@
 		gap: 14px;
 		max-width: 680px;
 		margin-top: auto;
-		animation: heroContentIn var(--dur-med) var(--ease-out) both;
+		animation: heroContentIn 75ms var(--ease-out) both;
 	}
 
 	@media (prefers-reduced-motion: reduce) {
@@ -306,12 +352,16 @@
 		object-fit: contain;
 		object-position: left bottom;
 		opacity: 0;
-		transition: opacity 0.35s var(--ease-out);
+		transition: opacity 120ms var(--ease-out);
 		filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.5));
 	}
 
 	.hero-logo.is-loaded {
 		opacity: 1;
+	}
+
+	.hero-logo.is-instant {
+		transition: none;
 	}
 
 	.hero-title {
@@ -376,8 +426,6 @@
 		color: var(--text-secondary);
 		font-size: 11.5px;
 		font-weight: 500;
-		backdrop-filter: blur(12px);
-		-webkit-backdrop-filter: blur(12px);
 	}
 
 	.hero-actions {

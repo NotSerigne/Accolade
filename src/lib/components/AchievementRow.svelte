@@ -12,6 +12,10 @@
 		type AchievementTagKey
 	} from '$lib/stores/Games.js';
 	import { i18n, rarityLabelByIndex } from '$lib/stores/i18n.js';
+	import {
+		formatShortDate,
+		formatDateTime as formatDateTimeCached
+	} from '$lib/utils/dateFormat.js';
 
 	interface Props {
 		ach: Achievement;
@@ -167,24 +171,11 @@
 	}
 
 	function formatDate(ts: number | null): string {
-		if (!ts) return '';
-		return new Date(ts * 1000).toLocaleDateString($i18n.locale, {
-			day: '2-digit',
-			month: '2-digit',
-			year: '2-digit'
-		});
+		return formatShortDate(ts, $i18n.locale);
 	}
 
 	function formatDateTime(ts: number | null): string {
-		if (!ts) return '';
-		return new Date(ts * 1000).toLocaleString($i18n.locale, {
-			day: '2-digit',
-			month: '2-digit',
-			year: 'numeric',
-			hour: '2-digit',
-			minute: '2-digit',
-			hour12: false
-		});
+		return formatDateTimeCached(ts, $i18n.locale);
 	}
 
 	function attachTracker(node: HTMLElement) {

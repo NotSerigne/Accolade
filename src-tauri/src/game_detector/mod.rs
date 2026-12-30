@@ -808,6 +808,7 @@ fn flush_playtime(app_handle: &tauri::AppHandle, game_id: &str, app_id: u32, del
 
 pub fn start(app_handle: tauri::AppHandle) {
     std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(2));
         let mut detector = Detector::new();
         let mut last_tick = Instant::now();
         let mut unsaved_secs = 0u64;

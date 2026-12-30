@@ -82,10 +82,37 @@ function createPersistentFilters() {
 
 	const { subscribe, set, update } = writable<GameFilters>(initialValue);
 
-	function persist(value: GameFilters) {
-		if (typeof localStorage !== 'undefined') {
-			localStorage.setItem(storageKey, JSON.stringify(value));
+	let persistTimer: ReturnType<typeof setTimeout> | null = null;
+	let pendingValue: GameFilters | null = null;
+
+	function flushPersist() {
+		if (persistTimer !== null) {
+			clearTimeout(persistTimer);
+			persistTimer = null;
 		}
+		if (pendingValue !== null && typeof localStorage !== 'undefined') {
+			try {
+				localStorage.setItem(storageKey, JSON.stringify(pendingValue));
+			} catch {
+				// Ignore storage quota errors
+			}
+		}
+		pendingValue = null;
+	}
+
+	let flushRegistered = false;
+
+	function persist(value: GameFilters) {
+		if (typeof localStorage === 'undefined') return;
+		if (!flushRegistered && typeof window !== 'undefined') {
+			flushRegistered = true;
+			window.addEventListener('pagehide', flushPersist);
+		}
+		pendingValue = value;
+		if (persistTimer !== null) {
+			clearTimeout(persistTimer);
+		}
+		persistTimer = setTimeout(flushPersist, 150);
 	}
 
 	return {
@@ -115,6 +142,11 @@ function createPersistentFilters() {
 			});
 		},
 		reset: () => {
+			if (persistTimer !== null) {
+				clearTimeout(persistTimer);
+				persistTimer = null;
+			}
+			pendingValue = null;
 			if (typeof localStorage !== 'undefined') {
 				localStorage.removeItem(storageKey);
 			}

@@ -35,11 +35,28 @@
 		exportSummaryPdf,
 		selectedGameId
 	} from '$lib/stores/selectedGame.js';
+	import {
+		hltbCache,
+		fetchHltbForGame,
+		setHltbEntry,
+		pinnedAchievementsCache,
+		ensureGamePinned,
+		togglePinnedCached,
+		initPinnedListener
+	} from '$lib/stores/dataCache.js';
+	import type { Component } from 'svelte';
 	import HeroBanner from '$lib/components/HeroBanner.svelte';
 	import BentoCard from '$lib/components/BentoCard.svelte';
 	import FilterPills, { type FilterPillItem } from '$lib/components/FilterPills.svelte';
 	import AchievementRow from '$lib/components/AchievementRow.svelte';
-	import GameProgressMap from '$lib/game/GameProgressMap.svelte';
+
+	interface GameProgressMapProps {
+		mapAchievements: Achievement[];
+		unlockedCount: number;
+		totalCount: number;
+		revealed: boolean;
+		onSelectAchievement: (key: string) => void;
+	}
 
 	let { game }: { game: Game | null } = $props();
 
@@ -64,8 +81,13 @@
 	type ExportNotice = { message: string; type: 'success' | 'error' };
 	type StatusFilter = 'all' | 'unlocked' | 'locked' | 'secrets';
 
+	const ACH_BATCH_SIZE = 60;
+
 	let achievements = $state<Achievement[]>([]);
 	let activeView = $state<'achievements' | 'map'>('achievements');
+	let MapComponent = $state<Component<GameProgressMapProps> | null>(null);
+	let mapLoadPromise: Promise<void> | null = null;
+	let visibleLimit = $state(ACH_BATCH_SIZE);
 	let activeSetId = $state<string>('all');
 	let filter = $state<StatusFilter>('all');
 	let search = $state('');
@@ -75,6 +97,79 @@
 	let loading = $state(true);
 	let loadedGameId = $state<string | null>(null);
 	let loadRequestToken = 0;
+
+	function ensureMapComponent() {
+		if (MapComponent || mapLoadPromise) return;
+		mapLoadPromise = import('$lib/game/GameProgressMap.svelte')
+			.then((mod) => {
+				MapComponent = mod.default;
+			})
+			.catch((e) => {
+				console.error('Failed to load GameProgressMap:', e);
+			})
+			.finally(() => {
+				mapLoadPromise = null;
+			});
+	}
+
+	$effect(() => {
+		if (activeView === 'map') {
+			ensureMapComponent();
+		}
+	});
+
+	function observeLoadMore(node: HTMLElement) {
+		if (typeof IntersectionObserver === 'undefined') return;
+		const observer = new IntersectionObserver(
+			(entries) => {
+				if (entries.some((entry) => entry.isIntersecting)) {
+					visibleLimit += ACH_BATCH_SIZE;
+				}
+			},
+			{ rootMargin: '500px 0px' }
+		);
+		observer.observe(node);
+		return {
+			destroy() {
+				observer.disconnect();
+			}
+		};
+	}
+
+	function achievementsDiffer(prev: Achievement[], next: Achievement[]): boolean {
+		if (prev === next) return false;
+		if (prev.length !== next.length) return true;
+		for (let i = 0; i < prev.length; i += 1) {
+			const a = prev[i];
+			const b = next[i];
+			if (
+				a.key !== b.key ||
+				a.unlocked !== b.unlocked ||
+				(a.unlocked_time ?? null) !== (b.unlocked_time ?? null) ||
+				(a.progress ?? null) !== (b.progress ?? null) ||
+				(a.max_progress ?? null) !== (b.max_progress ?? null) ||
+				(a.name ?? '') !== (b.name ?? '') ||
+				(a.desc ?? '') !== (b.desc ?? '') ||
+				(a.icon ?? '') !== (b.icon ?? '') ||
+				(a.icon_gray ?? '') !== (b.icon_gray ?? '') ||
+				(a.rarity ?? '') !== (b.rarity ?? '') ||
+				(a.completionpercentage ?? '') !== (b.completionpercentage ?? '') ||
+				Boolean(a.hidden) !== Boolean(b.hidden) ||
+				(a.groupid ?? 0) !== (b.groupid ?? 0) ||
+				Boolean(a.archived) !== Boolean(b.archived) ||
+				(a.note ?? null) !== (b.note ?? null)
+			) {
+				return true;
+			}
+			const aTags = a.tags ?? [];
+			const bTags = b.tags ?? [];
+			if (aTags.length !== bTags.length) return true;
+			for (let j = 0; j < aTags.length; j += 1) {
+				if (aTags[j] !== bTags[j]) return true;
+			}
+		}
+		return false;
+	}
 
 	// Achievement row inline editing & popovers
 	let editingAchKey = $state<string | null>(null);
@@ -96,7 +191,7 @@
 	let editPlaytimeHours = $state(0);
 	let editPlaytimeMins = $state(0);
 
-	let hltbData = $state<HltbData | null>(null);
+	let hltbData = $derived(game ? ($hltbCache[game.id] ?? null) : null);
 	let hltbLoading = $state(false);
 	let editingHltb = $state(false);
 	let customHltbMain = $state('');
@@ -105,7 +200,7 @@
 
 	let copiedKey = $state<string | null>(null);
 	let copiedTimer: ReturnType<typeof setTimeout> | null = null;
-	let pinnedKeys = $state<string[]>([]);
+	let pinnedKeys = $derived(game ? ($pinnedAchievementsCache[game.id] ?? []) : []);
 	let exportNotice = $state<ExportNotice | null>(null);
 	let exportNoticeTimer: ReturnType<typeof setTimeout> | null = null;
 	let jumpedToken = $state<number | null>(null);
@@ -124,6 +219,7 @@
 		const gid = game?.id ?? null;
 		if (gid === lastInitializedGameId) return;
 		lastInitializedGameId = gid;
+		visibleLimit = ACH_BATCH_SIZE;
 		editingAchKey = null;
 		editingMetaAchKey = null;
 		activeAchTagFilter = 'all';
@@ -135,19 +231,14 @@
 		newTag = '';
 		editingPlaytime = false;
 		editingHltb = false;
-		hltbData = null;
 
 		if (!gid || !isTauriRuntime()) {
-			pinnedKeys = [];
 			hltbLoading = false;
 			return;
 		}
 
-		void invoke<string[]>('get_pinned_achievements', { gameId: gid })
-			.then((pins) => {
-				if (game?.id === gid) pinnedKeys = pins ?? [];
-			})
-			.catch(() => {});
+		initPinnedListener();
+		void ensureGamePinned(gid);
 
 		const gname = game?.name ?? '';
 		if (!gname) {
@@ -155,19 +246,15 @@
 			return;
 		}
 
+		if (get(hltbCache)[gid]) {
+			hltbLoading = false;
+			return;
+		}
+
 		hltbLoading = true;
-		void invoke<HltbData>('get_hltb_data', {
-			gameId: gid,
-			gameName: gname,
-			forceRefresh: false
-		})
-			.then((res) => {
-				if (game?.id === gid) hltbData = res;
-			})
-			.catch((e) => console.error('HLTB error:', e))
-			.finally(() => {
-				if (game?.id === gid) hltbLoading = false;
-			});
+		void fetchHltbForGame(gid, gname, false).finally(() => {
+			if (game?.id === gid) hltbLoading = false;
+		});
 	});
 
 	$effect(() => {
@@ -180,13 +267,32 @@
 		}
 		if (loadedGameId === game.id) return;
 		loadedGameId = game.id;
-		loading = true;
+		const initialList = game.achievements ?? [];
+		if (initialList.length > 0) {
+			achievements = initialList;
+			loading = false;
+		} else {
+			achievements = [];
+			loading = true;
+		}
 		const requestToken = ++loadRequestToken;
 		void loadAchievements(game).then((result) => {
 			if (requestToken !== loadRequestToken) return;
-			achievements = result;
+			if (achievementsDiffer(achievements, result)) {
+				achievements = result;
+			}
 			loading = false;
 		});
+	});
+
+	$effect(() => {
+		void activeSetId;
+		void filter;
+		void search;
+		void sort;
+		void sortOrder;
+		void activeAchTagFilter;
+		visibleLimit = ACH_BATCH_SIZE;
 	});
 
 	let currentIndex = $derived($games.findIndex((g) => g.id === game?.id));
@@ -200,6 +306,7 @@
 	let gamePlaytimeSeconds = $derived(game?.playtime_seconds ?? 0);
 
 	let allTags = $derived.by(() => {
+		if (!addingTag) return [];
 		const tags = new SvelteSet<string>();
 		$games.forEach((g) => g.tags?.forEach((t) => tags.add(t)));
 		return Array.from(tags).sort();
@@ -279,12 +386,7 @@
 		const gid = game.id;
 		hltbLoading = true;
 		try {
-			const res = await invoke<HltbData>('get_hltb_data', {
-				gameId: gid,
-				gameName: game.name,
-				forceRefresh: true
-			});
-			if (game?.id === gid) hltbData = res;
+			await fetchHltbForGame(gid, game.name, true);
 		} catch (e) {
 			console.error('HLTB refresh error:', e);
 		} finally {
@@ -315,8 +417,8 @@
 				mainExtraHours: parseOpt(customHltbExtra),
 				completionistHours: parseOpt(customHltb100)
 			});
+			setHltbEntry(gid, updated);
 			if (game?.id === gid) {
-				hltbData = updated;
 				editingHltb = false;
 			}
 		} catch (e) {
@@ -521,11 +623,7 @@
 		if (!game) return;
 		const gid = game.id;
 		try {
-			const pins = await invoke<string[]>('toggle_pinned_achievement', {
-				gameId: gid,
-				achKey: key
-			});
-			if (game?.id === gid) pinnedKeys = pins;
+			await togglePinnedCached(gid, key);
 		} catch (e) {
 			console.error('Failed to toggle pin:', e);
 		}
@@ -585,6 +683,9 @@
 
 	let merged = $derived.by((): Achievement[] => {
 		if (!game) return [];
+		const gameAchievements = game.achievements ?? [];
+		if (achievements === gameAchievements) return gameAchievements;
+		if (gameAchievements.length === 0) return achievements;
 		const stateMap = new SvelteMap<string, Achievement>(
 			achievements.map((a) => [a.key.trim().toLowerCase(), a])
 		);
@@ -788,6 +889,26 @@
 		)
 	);
 	let filteredCount = $derived(flatFiltered.length);
+	let hasMoreAchievements = $derived(filteredCount > visibleLimit);
+	let flatVisible = $derived(
+		filteredCount > visibleLimit ? flatFiltered.slice(0, visibleLimit) : flatFiltered
+	);
+	let visibleSectionsCapped = $derived.by(() => {
+		let remaining = visibleLimit;
+		return visibleSections.map((section) => {
+			if (remaining <= 0) {
+				return { ...section, renderedAchievements: [] as Achievement[] };
+			}
+			const list = section.filteredAchievements;
+			if (list.length <= remaining) {
+				remaining -= list.length;
+				return { ...section, renderedAchievements: list };
+			}
+			const sliced = list.slice(0, remaining);
+			remaining = 0;
+			return { ...section, renderedAchievements: sliced };
+		});
+	});
 	let visibleTotalCount = $derived(
 		activeSections.reduce((acc, s) => acc + s.achievements.length, 0)
 	);
@@ -801,6 +922,7 @@
 	);
 
 	let mapAchievements = $derived.by(() => {
+		if (activeView !== 'map') return [];
 		const secretLabel = $i18n.t('game.secretAchievement');
 		const unlocked = publicAchievements
 			.filter((a) => isAchievementUnlocked(a))
@@ -844,6 +966,7 @@
 
 	async function scrollToAchievementKey(rawKey: string) {
 		clearAllFilters();
+		visibleLimit = Number.POSITIVE_INFINITY;
 		activeView = 'achievements';
 		const normalized = normKey(rawKey);
 		let target: HTMLElement | undefined;
@@ -1603,31 +1726,103 @@
 
 			<!-- Main Section: Achievements or Progress Map -->
 			<section class="achievements-section">
-				{#key activeView}
-					<div class="view-panel">
-						{#if activeView === 'map'}
-							<div class="map-toolbar">
-								<button
-									type="button"
-									class="eye-pill"
-									onclick={() => (activeView = 'achievements')}
+				<div class="view-panel">
+					{#if activeView === 'map'}
+						<div class="map-toolbar">
+							<button type="button" class="eye-pill" onclick={() => (activeView = 'achievements')}>
+								<svg
+									width="13"
+									height="13"
+									viewBox="0 0 24 24"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="2.2"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+									aria-hidden="true"
 								>
+									<path d="M19 12H5" />
+									<polyline points="12 19 5 12 12 5" />
+								</svg>
+								<span>{$i18n.t('game.backToAchievements')}</span>
+							</button>
+
+							<button
+								type="button"
+								class="eye-pill"
+								class:active={revealed}
+								aria-pressed={revealed}
+								onclick={toggleRevealed}
+							>
+								{#if revealed}
 									<svg
 										width="13"
 										height="13"
 										viewBox="0 0 24 24"
 										fill="none"
 										stroke="currentColor"
-										stroke-width="2.2"
+										stroke-width="2"
 										stroke-linecap="round"
 										stroke-linejoin="round"
 										aria-hidden="true"
 									>
-										<path d="M19 12H5" />
-										<polyline points="12 19 5 12 12 5" />
+										<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+										<circle cx="12" cy="12" r="3" />
 									</svg>
-									<span>{$i18n.t('game.backToAchievements')}</span>
-								</button>
+								{:else}
+									<svg
+										width="13"
+										height="13"
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="2"
+										stroke-linecap="round"
+										stroke-linejoin="round"
+										aria-hidden="true"
+									>
+										<path
+											d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"
+										/>
+										<line x1="1" y1="1" x2="23" y2="23" />
+									</svg>
+								{/if}
+								<span>{$i18n.t(revealed ? 'game.hideSecrets' : 'game.revealSecrets')}</span>
+							</button>
+						</div>
+
+						{#if MapComponent}
+							<MapComponent
+								{mapAchievements}
+								{unlockedCount}
+								{totalCount}
+								{revealed}
+								onSelectAchievement={(key) => void scrollToAchievementKey(key)}
+							/>
+						{:else}
+							<div class="state-msg">{$i18n.t('game.loading')}</div>
+						{/if}
+					{:else}
+						{#if hasSets}
+							<div class="sets-strip">
+								<FilterPills
+									items={setFilterItems}
+									activeId={activeSetId}
+									onchange={(id) => (activeSetId = id)}
+									size="sm"
+									ariaLabel={$i18n.t('game.allSets')}
+								/>
+							</div>
+						{/if}
+
+						<header class="ach-controls-bar">
+							<div class="ach-controls-left">
+								<FilterPills
+									items={statusFilterItems}
+									activeId={filter}
+									onchange={(id) => (filter = id as StatusFilter)}
+									ariaLabel={$i18n.t('games.filter.status')}
+								/>
 
 								<button
 									type="button"
@@ -1673,56 +1868,143 @@
 								</button>
 							</div>
 
-							<GameProgressMap
-								{mapAchievements}
-								{unlockedCount}
-								{totalCount}
-								{revealed}
-								onSelectAchievement={(key) => void scrollToAchievementKey(key)}
-							/>
-						{:else}
-							{#if hasSets}
-								<div class="sets-strip">
-									<FilterPills
-										items={setFilterItems}
-										activeId={activeSetId}
-										onchange={(id) => (activeSetId = id)}
-										size="sm"
-										ariaLabel={$i18n.t('game.allSets')}
+							<div class="ach-controls-right">
+								<div class="search-wrap">
+									<svg
+										width="13"
+										height="13"
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="2.2"
+										aria-hidden="true"
+									>
+										<circle cx="11" cy="11" r="8" />
+										<line x1="21" y1="21" x2="16.65" y2="16.65" />
+									</svg>
+									<input
+										class="search-input"
+										type="search"
+										placeholder={$i18n.t('game.searchAchievement')}
+										aria-label={$i18n.t('game.searchAchievement')}
+										bind:value={search}
 									/>
+									{#if search}
+										<button
+											type="button"
+											class="search-clear"
+											aria-label={$i18n.t('button.close')}
+											onclick={() => (search = '')}
+										>
+											×
+										</button>
+									{/if}
+									<span class="search-count tabular-nums"
+										>{filteredCount} / {visibleTotalCount}</span
+									>
 								</div>
-							{/if}
 
-							<header class="ach-controls-bar">
-								<div class="ach-controls-left">
-									<FilterPills
-										items={statusFilterItems}
-										activeId={filter}
-										onchange={(id) => (filter = id as StatusFilter)}
-										ariaLabel={$i18n.t('games.filter.status')}
-									/>
+								<div class="markers-wrap" data-markers-popover>
+									<button
+										type="button"
+										class="control-pill"
+										class:active={activeAchTagFilter !== 'all'}
+										aria-haspopup="menu"
+										aria-expanded={markersMenuOpen}
+										onclick={() => (markersMenuOpen = !markersMenuOpen)}
+									>
+										<span>
+											{activeAchTagFilter === 'all'
+												? $i18n.t('game.tag.markers')
+												: tagLabels[activeAchTagFilter]}
+										</span>
+										<svg
+											class="chevron-icon"
+											class:is-open={markersMenuOpen}
+											width="11"
+											height="11"
+											viewBox="0 0 24 24"
+											fill="none"
+											stroke="currentColor"
+											stroke-width="2.4"
+											aria-hidden="true"
+										>
+											<polyline points="6 9 12 15 18 9" />
+										</svg>
+									</button>
+
+									{#if markersMenuOpen}
+										<div class="kuro-menu" role="menu">
+											{#each ACHIEVEMENT_TAG_KEYS as tagKey (tagKey)}
+												{@const active = activeAchTagFilter === tagKey}
+												<button
+													type="button"
+													role="menuitemradio"
+													aria-checked={active}
+													class="kuro-menu-item"
+													class:active
+													onclick={() => {
+														activeAchTagFilter = active ? 'all' : tagKey;
+														markersMenuOpen = false;
+													}}
+												>
+													<span>{tagLabels[tagKey]}</span>
+													<span class="kuro-menu-count tabular-nums"
+														>{achTagStats.total[tagKey]}</span
+													>
+												</button>
+											{/each}
+											{#if activeAchTagFilter !== 'all'}
+												<div class="kuro-menu-sep" role="separator"></div>
+												<button
+													type="button"
+													role="menuitem"
+													class="kuro-menu-item is-muted"
+													onclick={() => {
+														activeAchTagFilter = 'all';
+														markersMenuOpen = false;
+													}}
+												>
+													<span>{$i18n.t('game.clearFilters')}</span>
+												</button>
+											{/if}
+										</div>
+									{/if}
+								</div>
+
+								<div class="sort-group">
+									<select
+										class="sort-select"
+										aria-label={$i18n.t('games.sort.label')}
+										bind:value={sort}
+									>
+										<option value="rarity">{$i18n.t('game.sort.rarity')}</option>
+										<option value="date">{$i18n.t('game.sort.date')}</option>
+										<option value="name">{$i18n.t('game.sort.name')}</option>
+									</select>
 
 									<button
 										type="button"
-										class="eye-pill"
-										class:active={revealed}
-										aria-pressed={revealed}
-										onclick={toggleRevealed}
+										class="order-btn"
+										onclick={() => (sortOrder = sortOrder === 'asc' ? 'desc' : 'asc')}
+										aria-label={sortOrder === 'asc'
+											? $i18n.t('game.sort.asc')
+											: $i18n.t('game.sort.desc')}
+										title={sortOrder === 'asc'
+											? $i18n.t('game.sort.asc')
+											: $i18n.t('game.sort.desc')}
 									>
-										{#if revealed}
+										{#if sortOrder === 'asc'}
 											<svg
 												width="13"
 												height="13"
 												viewBox="0 0 24 24"
 												fill="none"
 												stroke="currentColor"
-												stroke-width="2"
-												stroke-linecap="round"
-												stroke-linejoin="round"
+												stroke-width="2.3"
 												aria-hidden="true"
 											>
-												<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-												<circle cx="12" cy="12" r="3" />
+												<path d="M12 19V5M5 12l7-7 7 7" />
 											</svg>
 										{:else}
 											<svg
@@ -1731,236 +2013,81 @@
 												viewBox="0 0 24 24"
 												fill="none"
 												stroke="currentColor"
-												stroke-width="2"
-												stroke-linecap="round"
-												stroke-linejoin="round"
+												stroke-width="2.3"
 												aria-hidden="true"
 											>
-												<path
-													d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"
-												/>
-												<line x1="1" y1="1" x2="23" y2="23" />
+												<path d="M12 5v14M5 12l7 7 7-7" />
 											</svg>
 										{/if}
-										<span>{$i18n.t(revealed ? 'game.hideSecrets' : 'game.revealSecrets')}</span>
 									</button>
 								</div>
+							</div>
+						</header>
 
-								<div class="ach-controls-right">
-									<div class="search-wrap">
-										<svg
-											width="13"
-											height="13"
-											viewBox="0 0 24 24"
-											fill="none"
-											stroke="currentColor"
-											stroke-width="2.2"
-											aria-hidden="true"
-										>
-											<circle cx="11" cy="11" r="8" />
-											<line x1="21" y1="21" x2="16.65" y2="16.65" />
-										</svg>
-										<input
-											class="search-input"
-											type="search"
-											placeholder={$i18n.t('game.searchAchievement')}
-											aria-label={$i18n.t('game.searchAchievement')}
-											bind:value={search}
-										/>
-										{#if search}
-											<button
-												type="button"
-												class="search-clear"
-												aria-label={$i18n.t('button.close')}
-												onclick={() => (search = '')}
-											>
-												×
-											</button>
-										{/if}
-										<span class="search-count tabular-nums"
-											>{filteredCount} / {visibleTotalCount}</span
-										>
-									</div>
-
-									<div class="markers-wrap" data-markers-popover>
-										<button
-											type="button"
-											class="control-pill"
-											class:active={activeAchTagFilter !== 'all'}
-											aria-haspopup="menu"
-											aria-expanded={markersMenuOpen}
-											onclick={() => (markersMenuOpen = !markersMenuOpen)}
-										>
-											<span>
-												{activeAchTagFilter === 'all'
-													? $i18n.t('game.tag.markers')
-													: tagLabels[activeAchTagFilter]}
-											</span>
-											<svg
-												class="chevron-icon"
-												class:is-open={markersMenuOpen}
-												width="11"
-												height="11"
-												viewBox="0 0 24 24"
-												fill="none"
-												stroke="currentColor"
-												stroke-width="2.4"
-												aria-hidden="true"
-											>
-												<polyline points="6 9 12 15 18 9" />
-											</svg>
-										</button>
-
-										{#if markersMenuOpen}
-											<div class="kuro-menu" role="menu">
-												{#each ACHIEVEMENT_TAG_KEYS as tagKey (tagKey)}
-													{@const active = activeAchTagFilter === tagKey}
-													<button
-														type="button"
-														role="menuitemradio"
-														aria-checked={active}
-														class="kuro-menu-item"
-														class:active
-														onclick={() => {
-															activeAchTagFilter = active ? 'all' : tagKey;
-															markersMenuOpen = false;
-														}}
-													>
-														<span>{tagLabels[tagKey]}</span>
-														<span class="kuro-menu-count tabular-nums"
-															>{achTagStats.total[tagKey]}</span
-														>
-													</button>
-												{/each}
-												{#if activeAchTagFilter !== 'all'}
-													<div class="kuro-menu-sep" role="separator"></div>
-													<button
-														type="button"
-														role="menuitem"
-														class="kuro-menu-item is-muted"
-														onclick={() => {
-															activeAchTagFilter = 'all';
-															markersMenuOpen = false;
-														}}
-													>
-														<span>{$i18n.t('game.clearFilters')}</span>
-													</button>
-												{/if}
-											</div>
-										{/if}
-									</div>
-
-									<div class="sort-group">
-										<select
-											class="sort-select"
-											aria-label={$i18n.t('games.sort.label')}
-											bind:value={sort}
-										>
-											<option value="rarity">{$i18n.t('game.sort.rarity')}</option>
-											<option value="date">{$i18n.t('game.sort.date')}</option>
-											<option value="name">{$i18n.t('game.sort.name')}</option>
-										</select>
-
-										<button
-											type="button"
-											class="order-btn"
-											onclick={() => (sortOrder = sortOrder === 'asc' ? 'desc' : 'asc')}
-											aria-label={sortOrder === 'asc'
-												? $i18n.t('game.sort.asc')
-												: $i18n.t('game.sort.desc')}
-											title={sortOrder === 'asc'
-												? $i18n.t('game.sort.asc')
-												: $i18n.t('game.sort.desc')}
-										>
-											{#if sortOrder === 'asc'}
-												<svg
-													width="13"
-													height="13"
-													viewBox="0 0 24 24"
-													fill="none"
-													stroke="currentColor"
-													stroke-width="2.3"
-													aria-hidden="true"
-												>
-													<path d="M12 19V5M5 12l7-7 7 7" />
-												</svg>
-											{:else}
-												<svg
-													width="13"
-													height="13"
-													viewBox="0 0 24 24"
-													fill="none"
-													stroke="currentColor"
-													stroke-width="2.3"
-													aria-hidden="true"
-												>
-													<path d="M12 5v14M5 12l7 7 7-7" />
-												</svg>
-											{/if}
-										</button>
-									</div>
-								</div>
-							</header>
-
-							{#if loading}
-								<div class="state-msg">{$i18n.t('game.loading')}</div>
-							{:else if filteredCount === 0}
-								<div class="empty-state">
-									<p>{$i18n.t('game.noAchievementFound')}</p>
-									{#if hasActiveFilter}
-										<button type="button" class="clear-filters-btn" onclick={clearAllFilters}>
-											{$i18n.t('game.clearFilters')}
-										</button>
-									{/if}
-								</div>
-							{:else if hasSets}
-								<div class="ach-sections">
-									{#each visibleSections as section (section.id)}
-										{#if section.filteredAchievements.length > 0}
-											<section class="ach-set-section">
-												<header class="ach-set-header">
-													<div class="ach-set-title-group">
-														<h2 class="ach-set-title">{section.title}</h2>
-														{#if section.isDlc}
-															<span class="set-meta-tag">{$i18n.t('game.dlcBadge')}</span>
-														{/if}
-														{#if section.archived}
-															<span class="set-meta-tag">{$i18n.t('game.archived')}</span>
-														{/if}
-													</div>
-													<div class="ach-set-progress">
-														<span class="ach-set-stats tabular-nums">
-															{section.unlocked} / {section.total} ({section.displayPct}%)
-														</span>
-														<div class="ach-set-bar-track" aria-hidden="true">
-															<div
-																class="ach-set-bar-fill"
-																class:is-gold={section.total > 0 &&
-																	section.unlocked === section.total}
-																style:width="{section.pct}%"
-															></div>
-														</div>
-													</div>
-												</header>
-												<div class="ach-grid">
-													{#each section.filteredAchievements as ach (ach.key)}
-														{@render achCard(ach, Boolean(ach.archived || section.archived))}
-													{/each}
+						{#if loading}
+							<div class="state-msg">{$i18n.t('game.loading')}</div>
+						{:else if filteredCount === 0}
+							<div class="empty-state">
+								<p>{$i18n.t('game.noAchievementFound')}</p>
+								{#if hasActiveFilter}
+									<button type="button" class="clear-filters-btn" onclick={clearAllFilters}>
+										{$i18n.t('game.clearFilters')}
+									</button>
+								{/if}
+							</div>
+						{:else if hasSets}
+							<div class="ach-sections">
+								{#each visibleSectionsCapped as section (section.id)}
+									{#if section.renderedAchievements.length > 0}
+										<section class="ach-set-section">
+											<header class="ach-set-header">
+												<div class="ach-set-title-group">
+													<h2 class="ach-set-title">{section.title}</h2>
+													{#if section.isDlc}
+														<span class="set-meta-tag">{$i18n.t('game.dlcBadge')}</span>
+													{/if}
+													{#if section.archived}
+														<span class="set-meta-tag">{$i18n.t('game.archived')}</span>
+													{/if}
 												</div>
-											</section>
-										{/if}
-									{/each}
-								</div>
-							{:else}
-								<div class="ach-grid">
-									{#each flatFiltered as item (item.ach.key)}
-										{@render achCard(item.ach, item.isArchived)}
-									{/each}
-								</div>
+												<div class="ach-set-progress">
+													<span class="ach-set-stats tabular-nums">
+														{section.unlocked} / {section.total} ({section.displayPct}%)
+													</span>
+													<div class="ach-set-bar-track" aria-hidden="true">
+														<div
+															class="ach-set-bar-fill"
+															class:is-gold={section.total > 0 &&
+																section.unlocked === section.total}
+															style:width="{section.pct}%"
+														></div>
+													</div>
+												</div>
+											</header>
+											<div class="ach-grid">
+												{#each section.renderedAchievements as ach (ach.key)}
+													{@render achCard(ach, Boolean(ach.archived || section.archived))}
+												{/each}
+											</div>
+										</section>
+									{/if}
+								{/each}
+							</div>
+							{#if hasMoreAchievements}
+								<div class="load-more-sentinel" aria-hidden="true" use:observeLoadMore></div>
+							{/if}
+						{:else}
+							<div class="ach-grid">
+								{#each flatVisible as item (item.ach.key)}
+									{@render achCard(item.ach, item.isArchived)}
+								{/each}
+							</div>
+							{#if hasMoreAchievements}
+								<div class="load-more-sentinel" aria-hidden="true" use:observeLoadMore></div>
 							{/if}
 						{/if}
-					</div>
-				{/key}
+					{/if}
+				</div>
 			</section>
 		</div>
 
@@ -2205,11 +2332,9 @@
 	@keyframes tabIn {
 		from {
 			opacity: 0;
-			transform: translateY(8px);
 		}
 		to {
 			opacity: 1;
-			transform: none;
 		}
 	}
 
@@ -2786,7 +2911,13 @@
 		flex-direction: column;
 		gap: 16px;
 		min-width: 0;
-		animation: tabIn var(--dur-med, 240ms) var(--ease-out);
+		animation: tabIn 70ms var(--ease-out);
+	}
+
+	.load-more-sentinel {
+		width: 100%;
+		height: 1px;
+		pointer-events: none;
 	}
 
 	.sets-strip {

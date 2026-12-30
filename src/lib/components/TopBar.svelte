@@ -1,7 +1,7 @@
 <script lang="ts">
 	// src/lib/components/TopBar.svelte
 	import { onMount } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { goto, preloadCode } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { invoke } from '@tauri-apps/api/core';
@@ -48,6 +48,18 @@
 			$steamUser?.personaname || $settings.raUsername || $i18n.t('settings.unknownPlayer')
 		)
 	);
+
+	function preloadNav(target: 'home' | 'library' | 'progression' | 'captures') {
+		if (target === 'home') {
+			void preloadCode(resolve('/'));
+		} else if (target === 'library') {
+			void preloadCode(resolve('/(app)/games'));
+		} else if (target === 'progression') {
+			void preloadCode(resolve('/stats/'));
+		} else {
+			void preloadCode(resolve('/screenshots/'));
+		}
+	}
 
 	function navigate(target: 'home' | 'library' | 'progression' | 'captures') {
 		profileOpen = false;
@@ -155,6 +167,8 @@
 			class="nav-tab"
 			class:active={isHome}
 			aria-current={isHome ? 'page' : undefined}
+			onpointerenter={() => preloadNav('home')}
+			onfocus={() => preloadNav('home')}
 			onclick={() => navigate('home')}
 		>
 			{$i18n.t('sidebar.home')}
@@ -164,6 +178,8 @@
 			class="nav-tab"
 			class:active={isLibrary}
 			aria-current={isLibrary ? 'page' : undefined}
+			onpointerenter={() => preloadNav('library')}
+			onfocus={() => preloadNav('library')}
 			onclick={() => navigate('library')}
 		>
 			{$i18n.t('topbar.library')}
@@ -173,6 +189,8 @@
 			class="nav-tab"
 			class:active={isProgression}
 			aria-current={isProgression ? 'page' : undefined}
+			onpointerenter={() => preloadNav('progression')}
+			onfocus={() => preloadNav('progression')}
 			onclick={() => navigate('progression')}
 		>
 			{$i18n.t('nav.progression')}
@@ -182,6 +200,8 @@
 			class="nav-tab"
 			class:active={isCaptures}
 			aria-current={isCaptures ? 'page' : undefined}
+			onpointerenter={() => preloadNav('captures')}
+			onfocus={() => preloadNav('captures')}
 			onclick={() => navigate('captures')}
 		>
 			{$i18n.t('nav.captures')}
@@ -546,20 +566,29 @@
 
 	.watcher-pip.active {
 		background: var(--status-ok);
+	}
+
+	.watcher-pip.active::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		border-radius: 50%;
+		background: var(--status-ok);
+		opacity: 0;
+		transform: scale(1);
+		pointer-events: none;
 		animation: pip-pulse 2.4s ease-in-out infinite;
 	}
 
 	@keyframes pip-pulse {
 		0%,
 		100% {
-			box-shadow:
-				0 0 0 2px var(--bg-floating-solid),
-				0 0 0 0 color-mix(in srgb, var(--status-ok) 45%, transparent);
+			opacity: 0.45;
+			transform: scale(1);
 		}
 		50% {
-			box-shadow:
-				0 0 0 2px var(--bg-floating-solid),
-				0 0 0 4px transparent;
+			opacity: 0;
+			transform: scale(2.2);
 		}
 	}
 
@@ -871,10 +900,14 @@
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.watcher-pip.active,
+		.watcher-pip.active::after,
 		.profile-popover,
 		.circle-btn.is-syncing .sync-icon {
 			animation: none;
+		}
+
+		.watcher-pip.active::after {
+			opacity: 0;
 		}
 
 		.circle-btn:hover:not(:disabled),

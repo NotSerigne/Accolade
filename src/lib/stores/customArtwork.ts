@@ -140,3 +140,25 @@ export function getUserInitials(name?: string | null): string {
 	}
 	return trimmed.slice(0, 2).toUpperCase();
 }
+
+const failedArtworkUrls = new Set<string>();
+
+export function markArtworkUrlFailed(url: string): void {
+	const trimmed = url?.trim();
+	if (trimmed) {
+		failedArtworkUrls.add(trimmed);
+	}
+}
+
+export function isArtworkUrlFailed(url: string): boolean {
+	const trimmed = url?.trim();
+	return trimmed ? failedArtworkUrls.has(trimmed) : false;
+}
+
+export function filterAvailableUrls(urls: string[]): string[] {
+	if (failedArtworkUrls.size === 0) return urls;
+	return urls.filter((url) => {
+		const trimmed = url?.trim();
+		return Boolean(trimmed) && !failedArtworkUrls.has(trimmed);
+	});
+}

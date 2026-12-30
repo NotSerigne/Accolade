@@ -1,6 +1,6 @@
 <script lang="ts">
 	// src/routes/(app)/games/+page.svelte
-	import { onMount, untrack } from 'svelte';
+	import { onMount, untrack, type Component } from 'svelte';
 	import { get } from 'svelte/store';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
@@ -9,24 +9,30 @@
 	import HeroBanner from '$lib/components/HeroBanner.svelte';
 	import CoverCard from '$lib/components/CoverCard.svelte';
 	import FilterPills, { type FilterPillItem } from '$lib/components/FilterPills.svelte';
-	import ArtworkModal from '$lib/components/ArtworkModal.svelte';
 	import {
 		games,
+		librarySummary,
 		loadGames,
-		getGameCompletionPct,
-		computeGameProgress,
 		computeRemainingCompletionistHours,
 		formatPlaytime,
 		formatRemainingTimeHours,
-		type Game,
-		type HltbData
+		type Game
 	} from '$lib/stores/Games.js';
+	import {
+		ensureHltbCache,
+		fetchHltbForGame,
+		hltbCache,
+		prefetchHltbBatch
+	} from '$lib/stores/dataCache.js';
 	import {
 		customArtwork,
 		getGameCoverCandidates,
 		getGameHeroCandidates,
-		getGamePlatformLabel
+		getGamePlatformLabel,
+		isArtworkUrlFailed,
+		markArtworkUrlFailed
 	} from '$lib/stores/customArtwork.js';
+	import { formatMediumDate } from '$lib/utils/dateFormat.js';
 	import { selectedGameId, toggleGameFavorite } from '$lib/stores/selectedGame.js';
 	import { runningGame } from '$lib/stores/runningGame.js';
 	import { settingsOpen } from '$lib/stores/ui.js';
@@ -39,15 +45,8 @@
 
 	type SortKey = 'date' | 'completion' | 'remaining_time' | 'name';
 
-	type LibraryGameStats = {
-		completionPct: number;
-		isPlatinum: boolean;
-		unlockedAll: number;
-		unlockedDisplay: number;
-		totalDisplay: number;
-		lastUnlockedTs: number;
-		remainingHours: number | null;
-	};
+	const GRID_BATCH_SIZE = 48;
+	const LIST_BATCH_SIZE = 60;
 
 	let previewGameId = $state<string | null>(get(selectedGameId));
 	let expandedGameId = $state<string | null>(null);
@@ -55,66 +54,77 @@
 	let inlinePreviewEl = $state<HTMLDivElement | null>(null);
 	let gridCols = $state(1);
 	let artworkModalOpen = $state(false);
+	let ArtworkModalComp = $state<Component<{ game: Game; onclose: () => void }> | null>(null);
+	let artworkModalLoading = false;
 	let autoGrouping = $state(false);
-	let hltbMap = $state<Record<string, HltbData>>({});
-	let failedListCoverUrls = new SvelteSet<string>();
-	let failedHeroUrls = new SvelteSet<string>();
-	const attemptedHltbIds: Record<string, true> = {};
+	let failedUrlVersion = $state(0);
+	let visibleLimit = $state(GRID_BATCH_SIZE);
 
 	function isTauriRuntime(): boolean {
 		return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+	}
+
+	$effect(() => {
+		if (artworkModalOpen && !ArtworkModalComp && !artworkModalLoading) {
+			artworkModalLoading = true;
+			void import('$lib/components/ArtworkModal.svelte')
+				.then((mod) => {
+					ArtworkModalComp = mod.default;
+				})
+				.catch((e) => {
+					console.error('Failed to load ArtworkModal:', e);
+				})
+				.finally(() => {
+					artworkModalLoading = false;
+				});
+		}
+	});
+
+	function observeLoadMore(node: HTMLElement) {
+		if (typeof IntersectionObserver === 'undefined') return;
+		const observer = new IntersectionObserver(
+			(entries) => {
+				if (entries.some((entry) => entry.isIntersecting)) {
+					visibleLimit += activeDisplayMode === 'grid' ? GRID_BATCH_SIZE : LIST_BATCH_SIZE;
+				}
+			},
+			{ rootMargin: '500px 0px' }
+		);
+		observer.observe(node);
+		return {
+			destroy() {
+				observer.disconnect();
+			}
+		};
 	}
 
 	onMount(() => {
 		if (!isTauriRuntime()) return;
 		let cancelled = false;
 
-		void (async () => {
-			let initialMap: Record<string, HltbData> = {};
-			try {
-				const cached = await invoke<Record<string, HltbData>>('get_cached_hltb_data');
-				if (cancelled) return;
-				if (cached && typeof cached === 'object') {
-					initialMap = cached;
-					hltbMap = cached;
-				}
-			} catch {
-				// Ignore cache load failure cleanly
-			}
-
+		void ensureHltbCache().then((cached) => {
+			if (cancelled) return;
+			const statsMap = get(librarySummary).statsById;
 			const missingCandidates = get(games)
 				.map((g) => {
-					const progress = computeGameProgress(g.achievements ?? [], g.achievement_groups);
+					const st = statsMap.get(g.id);
 					return {
-						game: g,
-						totalCount: progress.totalBase,
-						isPlatinum: progress.isPlatinum,
-						progression: progress.platinumPct
+						id: g.id,
+						name: g.name,
+						totalBase: st?.totalBase ?? 0,
+						isPlatinum: st?.isPlatinum ?? false,
+						progression: st?.progress.platinumPct ?? 0
 					};
 				})
-				.filter((item) => item.totalCount > 0 && !item.isPlatinum && !initialMap[item.game.id])
+				.filter((item) => item.totalBase > 0 && !item.isPlatinum && !cached[item.id])
 				.sort((a, b) => b.progression - a.progression)
-				.slice(0, 25);
+				.slice(0, 6)
+				.map(({ id, name }) => ({ id, name }));
 
-			for (const item of missingCandidates) {
-				if (cancelled) return;
-				if (attemptedHltbIds[item.game.id]) continue;
-				attemptedHltbIds[item.game.id] = true;
-				try {
-					const fetched = await invoke<HltbData>('get_hltb_data', {
-						gameId: item.game.id,
-						gameName: item.game.name,
-						forceRefresh: false
-					});
-					if (cancelled) return;
-					if (fetched) {
-						hltbMap = { ...hltbMap, [item.game.id]: fetched };
-					}
-				} catch {
-					// Skip individual HLTB lookup errors cleanly
-				}
+			if (missingCandidates.length > 0) {
+				prefetchHltbBatch(missingCandidates, 6);
 			}
-		})();
+		});
 
 		return () => {
 			cancelled = true;
@@ -134,50 +144,25 @@
 		}
 	}
 
-	let gameStatsMap = $derived.by(() => {
-		const map = new SvelteMap<string, LibraryGameStats>();
-		for (const g of $games) {
-			const achs = g.achievements ?? [];
-			const progress = computeGameProgress(achs, g.achievement_groups);
-			let lastUnlockedTs = 0;
-			for (const a of achs) {
-				const t = a.unlocked_time ?? 0;
-				if (t > lastUnlockedTs) lastUnlockedTs = t;
-			}
-			const remainingHours = progress.isPlatinum
-				? null
-				: computeRemainingCompletionistHours(
-						hltbMap[g.id]?.completionist_hours,
-						g.playtime_seconds ?? 0
-					);
-			const unlockedDisplay = progress.totalBase > 0 ? progress.unlockedBase : progress.unlockedAll;
-			const totalDisplay =
-				progress.totalBase > 0
-					? progress.totalBase
-					: progress.totalAll || g.achievements_total || 0;
+	let gameStatsMap = $derived($librarySummary.statsById);
 
-			map.set(g.id, {
-				completionPct: getGameCompletionPct(g),
-				isPlatinum: progress.isPlatinum,
-				unlockedAll: progress.unlockedAll,
-				unlockedDisplay,
-				totalDisplay,
-				lastUnlockedTs,
-				remainingHours
-			});
-		}
-		return map;
-	});
+	function getRemainingHours(game: Game, isPlatinum: boolean): number | null {
+		if (isPlatinum) return null;
+		return computeRemainingCompletionistHours(
+			$hltbCache[game.id]?.completionist_hours,
+			game.playtime_seconds ?? 0
+		);
+	}
 
 	let runningMatchedGame = $derived.by((): Game | null => {
 		const rg = $runningGame;
 		if (!rg) return null;
 		if (rg.game_id) {
-			const byId = $games.find((g) => g.id === rg.game_id);
+			const byId = $librarySummary.byId.get(rg.game_id);
 			if (byId) return byId;
 		}
 		if (rg.app_id) {
-			const bySteam = $games.find((g) => g.steam_id === rg.app_id);
+			const bySteam = $librarySummary.bySteamId.get(rg.app_id);
 			if (bySteam) return bySteam;
 		}
 		return null;
@@ -239,6 +224,16 @@
 	let activeDisplayMode = $derived<'grid' | 'list'>(
 		$gameFilters.displayMode === 'list' ? 'list' : 'grid'
 	);
+
+	$effect(() => {
+		void activeLibraryTab;
+		void activeCollectionId;
+		void activeSortBy;
+		void $gameFilters.sortOrder;
+		void $gameFilters.searchQuery;
+		const mode = activeDisplayMode;
+		visibleLimit = mode === 'grid' ? GRID_BATCH_SIZE : LIST_BATCH_SIZE;
+	});
 
 	let primaryFilterItems = $derived<FilterPillItem[]>([
 		{ id: 'all', label: $i18n.t('library.filter.all'), count: tabCounts.all },
@@ -311,12 +306,15 @@
 
 		const trimmedQuery = searchQuery.trim().toLowerCase();
 		if (trimmedQuery) {
-			result = result.filter(
-				(g) =>
+			result = result.filter((g) => {
+				const st = gameStatsMap.get(g.id);
+				if (st) return st.searchText.includes(trimmedQuery);
+				return (
 					(g.name || '').toLowerCase().includes(trimmedQuery) ||
 					g.tags?.some((t) => t.toLowerCase().includes(trimmedQuery)) ||
 					getGamePlatformLabel(g).toLowerCase().includes(trimmedQuery)
-			);
+				);
+			});
 		}
 
 		if (activeLibraryTab === 'favorites') {
@@ -336,14 +334,27 @@
 			}
 		}
 
+		// Read $hltbCache only when sorting by remaining_time so HLTB updates never re-sort other views
+		const hltbSnapshot = activeSortBy === 'remaining_time' ? $hltbCache : null;
+
 		result.sort((a, b) => {
 			const statsA = gameStatsMap.get(a.id);
 			const statsB = gameStatsMap.get(b.id);
 			let cmp = 0;
 
-			if (activeSortBy === 'remaining_time') {
-				const remA = statsA?.remainingHours ?? null;
-				const remB = statsB?.remainingHours ?? null;
+			if (activeSortBy === 'remaining_time' && hltbSnapshot) {
+				const remA = statsA?.isPlatinum
+					? null
+					: computeRemainingCompletionistHours(
+							hltbSnapshot[a.id]?.completionist_hours,
+							a.playtime_seconds ?? 0
+						);
+				const remB = statsB?.isPlatinum
+					? null
+					: computeRemainingCompletionistHours(
+							hltbSnapshot[b.id]?.completionist_hours,
+							b.playtime_seconds ?? 0
+						);
 				if (remA !== null && remB === null) return -1;
 				if (remA === null && remB !== null) return 1;
 				cmp =
@@ -365,6 +376,11 @@
 		return result;
 	});
 
+	let visibleGames = $derived(
+		filteredGames.length > visibleLimit ? filteredGames.slice(0, visibleLimit) : filteredGames
+	);
+	let hasMoreGames = $derived(filteredGames.length > visibleLimit);
+
 	let previewGame = $derived.by((): Game | null => {
 		if (previewGameId) {
 			const inFiltered = filteredGames.find((g) => g.id === previewGameId);
@@ -372,7 +388,7 @@
 		}
 		if (filteredGames.length > 0) return filteredGames[0];
 		if (previewGameId) {
-			const inAll = $games.find((g) => g.id === previewGameId);
+			const inAll = $librarySummary.byId.get(previewGameId);
 			if (inAll) return inAll;
 		}
 		return $games[0] ?? null;
@@ -387,31 +403,9 @@
 		if (!game || !isTauriRuntime()) return;
 		const id = game.id;
 		const name = game.name;
-		const alreadyHandled = untrack(() => Boolean(hltbMap[id]) || Boolean(attemptedHltbIds[id]));
-		if (alreadyHandled) return;
-
-		attemptedHltbIds[id] = true;
-		let cancelled = false;
-
-		void (async () => {
-			try {
-				const fetched = await invoke<HltbData>('get_hltb_data', {
-					gameId: id,
-					gameName: name,
-					forceRefresh: false
-				});
-				if (cancelled) return;
-				if (fetched) {
-					hltbMap = { ...hltbMap, [id]: fetched };
-				}
-			} catch {
-				// Ignore individual HLTB lookup errors cleanly
-			}
-		})();
-
-		return () => {
-			cancelled = true;
-		};
+		const alreadyCached = untrack(() => Boolean($hltbCache[id]));
+		if (alreadyCached) return;
+		void fetchHltbForGame(id, name, false);
 	});
 
 	let previewMetaParts = $derived.by((): string[] => {
@@ -430,8 +424,8 @@
 			})
 		);
 
-		const remainingHours = stats?.remainingHours ?? null;
-		if (!stats?.isPlatinum && remainingHours !== null) {
+		const remainingHours = getRemainingHours(previewGame, stats?.isPlatinum ?? false);
+		if (remainingHours !== null) {
 			parts.push(
 				$i18n.t('objectives.remainingTimeBadge', {
 					time: formatRemainingTimeHours(remainingHours)
@@ -523,10 +517,17 @@
 
 	let expandedGame = $derived(expandedIdx >= 0 ? (filteredGames[expandedIdx] ?? null) : null);
 
+	$effect(() => {
+		if (expandedIdx >= 0 && expandedIdx >= visibleLimit) {
+			const batch = activeDisplayMode === 'grid' ? GRID_BATCH_SIZE : LIST_BATCH_SIZE;
+			visibleLimit = expandedIdx + batch;
+		}
+	});
+
 	let expandedRowEndIdx = $derived(
 		activeDisplayMode === 'grid' && expandedIdx >= gridCols
 			? Math.min(
-					filteredGames.length - 1,
+					visibleGames.length - 1,
 					Math.floor(expandedIdx / gridCols) * gridCols + gridCols - 1
 				)
 			: -1
@@ -560,9 +561,7 @@
 	function selectPreview(gameId: string, idx: number) {
 		previewGameId = gameId;
 		if (activeDisplayMode === 'grid') {
-			const cols = gridEl ? measureGridCols(gridEl) : gridCols;
-			gridCols = cols;
-			if (idx < cols) {
+			if (idx < gridCols) {
 				expandedGameId = null;
 			} else {
 				expandedGameId = expandedGameId === gameId ? null : gameId;
@@ -592,26 +591,28 @@
 	}
 
 	function formatDate(timestamp: number): string {
-		if (!timestamp) return '—';
-		return new Date(timestamp * 1000).toLocaleDateString($i18n.locale, {
-			year: 'numeric',
-			month: 'short',
-			day: 'numeric'
-		});
+		return formatMediumDate(timestamp, $i18n.locale);
+	}
+
+	function markFailedArtwork(url: string) {
+		markArtworkUrlFailed(url);
+		failedUrlVersion += 1;
 	}
 
 	function getListCoverUrl(game: Game): string {
+		void failedUrlVersion;
 		const candidates = getGameCoverCandidates(game, $customArtwork[game.id]);
 		for (const url of candidates) {
-			if (!failedListCoverUrls.has(url)) return url;
+			if (!isArtworkUrlFailed(url)) return url;
 		}
 		return '';
 	}
 
 	function getInlineHeroUrl(game: Game): string {
+		void failedUrlVersion;
 		const candidates = getGameHeroCandidates(game, $customArtwork[game.id]);
 		for (const url of candidates) {
-			if (!failedHeroUrls.has(url)) return url;
+			if (!isArtworkUrlFailed(url)) return url;
 		}
 		return '';
 	}
@@ -910,7 +911,7 @@
 			</div>
 		{:else if activeDisplayMode === 'grid'}
 			<div class="games-grid" bind:this={gridEl}>
-				{#each filteredGames as game, idx (game.id)}
+				{#each visibleGames as game, idx (game.id)}
 					{@const stats = gameStatsMap.get(game.id)}
 					<CoverCard
 						{game}
@@ -935,10 +936,9 @@
 							(expandedGame.playtime_seconds ?? 0) > 0
 								? formatPlaytime(expandedGame.playtime_seconds)
 								: $i18n.t('games.neverPlayed')}
+						{@const expRemHours = getRemainingHours(expandedGame, expStats?.isPlatinum ?? false)}
 						{@const expRemaining =
-							!expStats?.isPlatinum && expStats?.remainingHours != null
-								? formatRemainingTimeHours(expStats.remainingHours)
-								: null}
+							expRemHours != null ? formatRemainingTimeHours(expRemHours) : null}
 						{#key expandedGame.id}
 							<div
 								class="inline-game-preview"
@@ -953,7 +953,7 @@
 										class="inline-preview-bg"
 										decoding="async"
 										aria-hidden="true"
-										onerror={() => failedHeroUrls.add(expHero)}
+										onerror={() => markFailedArtwork(expHero)}
 									/>
 								{/if}
 								<div class="inline-preview-scrim" aria-hidden="true"></div>
@@ -987,7 +987,7 @@
 												src={expCover}
 												alt={expandedGame.name || expandedGame.id}
 												decoding="async"
-												onerror={() => failedListCoverUrls.add(expCover)}
+												onerror={() => markFailedArtwork(expCover)}
 											/>
 										{:else}
 											<span class="list-cover-fallback" aria-hidden="true">
@@ -1105,9 +1105,12 @@
 					{/if}
 				{/each}
 			</div>
+			{#if hasMoreGames}
+				<div class="load-more-sentinel" aria-hidden="true" use:observeLoadMore></div>
+			{/if}
 		{:else}
 			<div class="games-list" role="list">
-				{#each filteredGames as game, idx (game.id)}
+				{#each visibleGames as game, idx (game.id)}
 					{@const stats = gameStatsMap.get(game.id)}
 					{@const pct = stats?.completionPct ?? 0}
 					{@const isPlatinum = stats?.isPlatinum ?? false}
@@ -1129,7 +1132,7 @@
 									alt={game.name || game.id}
 									loading="lazy"
 									decoding="async"
-									onerror={() => failedListCoverUrls.add(coverUrl)}
+									onerror={() => markFailedArtwork(coverUrl)}
 								/>
 							{:else}
 								<span class="list-cover-fallback" aria-hidden="true">
@@ -1169,10 +1172,9 @@
 							(game.playtime_seconds ?? 0) > 0
 								? formatPlaytime(game.playtime_seconds)
 								: $i18n.t('games.neverPlayed')}
+						{@const listRemHours = getRemainingHours(game, isPlatinum)}
 						{@const listRemaining =
-							!isPlatinum && stats?.remainingHours != null
-								? formatRemainingTimeHours(stats.remainingHours)
-								: null}
+							listRemHours != null ? formatRemainingTimeHours(listRemHours) : null}
 						{#key game.id}
 							<div
 								class="inline-list-preview"
@@ -1284,12 +1286,15 @@
 					{/if}
 				{/each}
 			</div>
+			{#if hasMoreGames}
+				<div class="load-more-sentinel" aria-hidden="true" use:observeLoadMore></div>
+			{/if}
 		{/if}
 	</div>
 </main>
 
-{#if artworkModalOpen && previewGame}
-	<ArtworkModal game={previewGame} onclose={() => (artworkModalOpen = false)} />
+{#if artworkModalOpen && previewGame && ArtworkModalComp}
+	<ArtworkModalComp game={previewGame} onclose={() => (artworkModalOpen = false)} />
 {/if}
 
 <style>
@@ -1942,10 +1947,18 @@
 		color: inherit;
 		text-align: left;
 		cursor: pointer;
+		content-visibility: auto;
+		contain-intrinsic-size: 0 56px;
 		transition:
 			background var(--dur-fast) var(--ease-out),
 			border-color var(--dur-fast) var(--ease-out),
 			transform var(--dur-fast) var(--ease-out);
+	}
+
+	.load-more-sentinel {
+		width: 100%;
+		height: 1px;
+		pointer-events: none;
 	}
 
 	.list-row:hover {

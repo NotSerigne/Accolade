@@ -1,7 +1,12 @@
 <script lang="ts">
 	// src/lib/components/CoverCard.svelte
 	import type { Game } from '$lib/stores/Games.js';
-	import { customArtwork, getGameCoverCandidates } from '$lib/stores/customArtwork.js';
+	import {
+		customArtwork,
+		getGameCoverCandidates,
+		isArtworkUrlFailed,
+		markArtworkUrlFailed
+	} from '$lib/stores/customArtwork.js';
 
 	interface Props {
 		game: Game;
@@ -12,6 +17,7 @@
 		selected?: boolean;
 		showMeta?: boolean;
 		size?: 'carousel' | 'grid';
+		eager?: boolean;
 		onclick?: () => void;
 		ondblclick?: () => void;
 	}
@@ -25,12 +31,15 @@
 		selected = false,
 		showMeta = false,
 		size = 'grid',
+		eager = false,
 		onclick,
 		ondblclick
 	}: Props = $props();
 
 	let candidateIndex = $state(0);
-	let candidates = $derived(getGameCoverCandidates(game, $customArtwork[game.id]));
+	let candidates = $derived(
+		getGameCoverCandidates(game, $customArtwork[game.id]).filter((u) => !isArtworkUrlFailed(u))
+	);
 	let currentSrc = $derived(candidates[candidateIndex] ?? '');
 	let safePct = $derived(Math.min(100, Math.max(0, Number.isFinite(pct) ? pct : 0)));
 	let completed = $derived(isPlatinum || safePct >= 100);
@@ -47,9 +56,13 @@
 	}
 
 	function handleError() {
-		if (candidateIndex < candidates.length) {
-			candidateIndex += 1;
+		const failed = candidates[candidateIndex];
+		if (failed) markArtworkUrlFailed(failed);
+		let next = candidateIndex + 1;
+		while (next < candidates.length && isArtworkUrlFailed(candidates[next])) {
+			next += 1;
 		}
+		candidateIndex = next;
 	}
 </script>
 
@@ -69,7 +82,7 @@
 			<img
 				src={currentSrc}
 				alt={game.name || game.id}
-				loading="lazy"
+				loading={eager ? 'eager' : 'lazy'}
 				decoding="async"
 				onerror={handleError}
 			/>
@@ -119,6 +132,11 @@
 		min-width: 0;
 		width: 100%;
 		transition: transform 0.22s var(--ease-out);
+	}
+
+	.cover-card:not(.is-carousel) {
+		content-visibility: auto;
+		contain-intrinsic-size: 150px 260px;
 	}
 
 	.cover-card.is-carousel {

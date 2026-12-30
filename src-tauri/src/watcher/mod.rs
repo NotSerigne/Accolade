@@ -370,6 +370,7 @@ pub fn start(app_handle: tauri::AppHandle) {
     let (tx, rx) = std::sync::mpsc::channel();
 
     std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
         let mut watcher = recommended_watcher(tx).unwrap();
 
         let parsers = crate::emulators::default_parsers();
@@ -520,6 +521,8 @@ pub fn start(app_handle: tauri::AppHandle) {
                         *entry
                     };
 
+                    let mut schema_refreshed = false;
+
                     // Refresh Steam achievement schema/icons when:
                     // 1. New achievement keys are added to the game (e.g. a new DLC is added, even if locked),
                     // 2. Any achievement is missing its icon, OR
@@ -562,6 +565,7 @@ pub fn start(app_handle: tauri::AppHandle) {
                                     crate::refresh_game_achievements_schema(&app_handle, steam_id),
                                 );
                             if !refreshed_schema.is_empty() {
+                                schema_refreshed = true;
                                 let state = app_handle.state::<AppState>();
                                 if let Ok(mut gs) = state.games.lock() {
                                     if let Some(stored) = gs.iter_mut().find(|g| g.id == game.id) {
@@ -807,6 +811,7 @@ pub fn start(app_handle: tauri::AppHandle) {
                             .map(|l| l.clone())
                             .unwrap_or_else(|_| "fr".to_string())
                     };
+                    let mut progress_changed = false;
                     for ach in &ui_achievements {
                         if ach.groupid != 0 && excluded_group_ids.contains(&ach.groupid) {
                             continue;
@@ -824,6 +829,7 @@ pub fn start(app_handle: tauri::AppHandle) {
                         let new_bucket = progress_milestone_bucket(cur, max);
                         let prev_bucket = game_progress_buckets.get(&key).copied().unwrap_or(0);
                         if new_bucket > prev_bucket {
+                            progress_changed = true;
                             game_progress_buckets.insert(key.clone(), new_bucket);
                             let completion_pct: Option<f32> = ach
                                 .completionpercentage
@@ -868,9 +874,20 @@ pub fn start(app_handle: tauri::AppHandle) {
                         }
                     }
 
+                    let meaningful_update = schema_refreshed
+                        || true_current_unlocked != snapshot_previous_unlocked
+                        || current_live_keys != snapshot_previous_live_keys
+                        || progress_changed;
+
                     unlocked_by_game.insert(game.id.clone(), true_current_unlocked);
                     live_keys_by_game.insert(game.id.clone(), current_live_keys);
                     progress_bucket_by_game.insert(game.id.clone(), game_progress_buckets);
+
+                    if meaningful_update {
+                        if let Ok(gs) = app_handle.state::<AppState>().games.lock() {
+                            crate::save_games_cache_async(&app_handle, gs.clone());
+                        }
+                    }
 
                     let updated_payload = AchievementsUpdatedPayload {
                         game_id: game.id.clone(),

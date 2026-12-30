@@ -366,11 +366,11 @@
 		};
 	}
 
-	let commonGames = $derived(
-		profile1 && profile2
-			? profile1.games.filter((g) => profile2!.games.some((x) => x.id === g.id))
-			: []
-	);
+	let commonGames = $derived.by(() => {
+		if (!profile1 || !profile2) return [];
+		const ids2 = new SvelteSet(profile2.games.map((x) => x.id));
+		return profile1.games.filter((g) => ids2.has(g.id));
+	});
 
 	let p1Name = $derived(profile1?.user?.personaname || $i18n.t('compare.defaultProfile1'));
 	let p2Name = $derived(profile2?.user?.personaname || $i18n.t('compare.defaultProfile2'));
