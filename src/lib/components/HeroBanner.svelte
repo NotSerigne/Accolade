@@ -1,0 +1,380 @@
+<script lang="ts">
+	// src/lib/components/HeroBanner.svelte
+	import type { Snippet } from 'svelte';
+	import type { Game } from '$lib/stores/Games.js';
+	import {
+		customArtwork,
+		getGameHeroCandidates,
+		getGameLogoCandidates
+	} from '$lib/stores/customArtwork.js';
+	import { i18n } from '$lib/stores/i18n.js';
+
+	interface Props {
+		game: Game | null;
+		metaParts?: string[];
+		tags?: string[];
+		isRunning?: boolean;
+		compact?: boolean;
+		actions?: Snippet;
+		topRight?: Snippet;
+		bottomExtra?: Snippet;
+		empty?: Snippet;
+	}
+
+	let {
+		game,
+		metaParts = [],
+		tags = [],
+		isRunning = false,
+		compact = false,
+		actions,
+		topRight,
+		bottomExtra,
+		empty
+	}: Props = $props();
+
+	let heroIndex = $state(0);
+	let logoIndex = $state(0);
+	let heroLoaded = $state(false);
+	let logoLoaded = $state(false);
+
+	let heroCandidates = $derived(game ? getGameHeroCandidates(game, $customArtwork[game.id]) : []);
+	let logoCandidates = $derived(game ? getGameLogoCandidates(game, $customArtwork[game.id]) : []);
+	let heroSrc = $derived(heroCandidates[heroIndex] ?? '');
+	let logoSrc = $derived(logoCandidates[logoIndex] ?? '');
+
+	$effect(() => {
+		void heroCandidates;
+		heroIndex = 0;
+		heroLoaded = false;
+	});
+
+	$effect(() => {
+		void logoCandidates;
+		logoIndex = 0;
+		logoLoaded = false;
+	});
+
+	function handleHeroError() {
+		heroLoaded = false;
+		if (heroIndex < heroCandidates.length) heroIndex += 1;
+	}
+
+	function handleLogoError() {
+		logoLoaded = false;
+		if (logoIndex < logoCandidates.length) logoIndex += 1;
+	}
+</script>
+
+<section class="hero-banner" class:is-compact={compact}>
+	{#if game && heroSrc}
+		{#key heroSrc}
+			<img
+				src={heroSrc}
+				alt=""
+				class="hero-bg"
+				class:is-loaded={heroLoaded}
+				decoding="async"
+				onload={() => (heroLoaded = true)}
+				onerror={handleHeroError}
+			/>
+		{/key}
+	{/if}
+
+	<div class="hero-fade-left" aria-hidden="true"></div>
+	<div class="hero-fade-bottom" aria-hidden="true"></div>
+
+	<div class="hero-inner">
+		{#if topRight}
+			<div class="hero-top-right">
+				{@render topRight()}
+			</div>
+		{/if}
+
+		{#if game}
+			<div class="hero-content">
+				<div class="hero-identity">
+					{#if logoSrc}
+						{#key logoSrc}
+							<img
+								src={logoSrc}
+								alt={game.name || game.id}
+								class="hero-logo"
+								class:is-loaded={logoLoaded}
+								onload={() => (logoLoaded = true)}
+								onerror={handleLogoError}
+							/>
+						{/key}
+					{/if}
+					{#if !logoSrc || !logoLoaded}
+						<h1 class="hero-title">{game.name || game.id}</h1>
+					{/if}
+				</div>
+
+				{#if metaParts.length > 0 || isRunning}
+					<p class="hero-meta tabular-nums">
+						{#if isRunning}
+							<span class="running-indicator">
+								<span class="running-dot" aria-hidden="true"></span>
+								<span>{$i18n.t('topbar.playing')}</span>
+							</span>
+							{#if metaParts.length > 0}<span class="meta-sep">•</span>{/if}
+						{/if}
+						{#each metaParts as part, idx (idx)}
+							{#if idx > 0}<span class="meta-sep">•</span>{/if}
+							<span>{part}</span>
+						{/each}
+					</p>
+				{/if}
+
+				{#if tags.length > 0}
+					<div class="hero-tags">
+						{#each tags as tag (tag)}
+							<span class="hero-tag">{tag}</span>
+						{/each}
+					</div>
+				{/if}
+
+				{#if actions}
+					<div class="hero-actions">
+						{@render actions()}
+					</div>
+				{/if}
+			</div>
+		{:else if empty}
+			<div class="hero-empty">
+				{@render empty()}
+			</div>
+		{/if}
+
+		{#if bottomExtra}
+			<div class="hero-bottom-extra">
+				{@render bottomExtra()}
+			</div>
+		{/if}
+	</div>
+</section>
+
+<style>
+	.hero-banner {
+		position: relative;
+		width: 100%;
+		min-height: 410px;
+		display: flex;
+		flex-direction: column;
+		justify-content: flex-end;
+		overflow: hidden;
+		background: var(--bg-base);
+	}
+
+	.hero-banner.is-compact {
+		min-height: 320px;
+	}
+
+	.hero-bg {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+		object-position: center 22%;
+		opacity: 0;
+		transform: scale(1.015);
+		transition:
+			opacity 0.55s var(--ease-out),
+			transform 0.9s var(--ease-out);
+		pointer-events: none;
+		user-select: none;
+	}
+
+	.hero-bg.is-loaded {
+		opacity: 0.72;
+		transform: scale(1);
+	}
+
+	.hero-fade-left {
+		position: absolute;
+		inset: 0;
+		background: linear-gradient(
+			90deg,
+			rgba(27, 27, 27, 0.92) 0%,
+			rgba(27, 27, 27, 0.65) 38%,
+			rgba(27, 27, 27, 0.14) 75%,
+			rgba(27, 27, 27, 0) 100%
+		);
+		pointer-events: none;
+	}
+
+	.hero-fade-bottom {
+		position: absolute;
+		inset: 0;
+		background: linear-gradient(
+			180deg,
+			rgba(27, 27, 27, 0.36) 0%,
+			rgba(27, 27, 27, 0.08) 32%,
+			rgba(27, 27, 27, 0.68) 76%,
+			#1b1b1b 100%
+		);
+		pointer-events: none;
+	}
+
+	:global([data-theme='light']) .hero-fade-left {
+		background: linear-gradient(
+			90deg,
+			rgba(244, 244, 245, 0.94) 0%,
+			rgba(244, 244, 245, 0.72) 40%,
+			rgba(244, 244, 245, 0.12) 78%,
+			rgba(244, 244, 245, 0) 100%
+		);
+	}
+
+	:global([data-theme='light']) .hero-fade-bottom {
+		background: linear-gradient(
+			180deg,
+			rgba(244, 244, 245, 0.32) 0%,
+			rgba(244, 244, 245, 0.1) 35%,
+			rgba(244, 244, 245, 0.72) 76%,
+			#f4f4f5 100%
+		);
+	}
+
+	.hero-inner {
+		position: relative;
+		z-index: 2;
+		width: 100%;
+		max-width: var(--page-max);
+		margin: 0 auto;
+		padding: var(--topbar-clearance) var(--page-gutter) 28px;
+		display: flex;
+		flex-direction: column;
+		justify-content: flex-end;
+		flex: 1;
+		gap: 24px;
+	}
+
+	.hero-top-right {
+		position: absolute;
+		top: var(--topbar-clearance);
+		right: var(--page-gutter);
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		z-index: 4;
+	}
+
+	.hero-content {
+		display: flex;
+		flex-direction: column;
+		gap: 14px;
+		max-width: 680px;
+		margin-top: auto;
+	}
+
+	.hero-identity {
+		min-height: 52px;
+		display: flex;
+		align-items: flex-end;
+	}
+
+	.hero-logo {
+		max-height: 92px;
+		max-width: min(440px, 78vw);
+		width: auto;
+		height: auto;
+		object-fit: contain;
+		object-position: left bottom;
+		opacity: 0;
+		transition: opacity 0.35s var(--ease-out);
+		filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.5));
+	}
+
+	.hero-logo.is-loaded {
+		opacity: 1;
+	}
+
+	.hero-title {
+		font-size: clamp(28px, 3.8vw, 46px);
+		font-weight: 800;
+		letter-spacing: -0.03em;
+		line-height: 1.08;
+		color: var(--text-primary);
+		margin: 0;
+		text-shadow: 0 2px 20px rgba(0, 0, 0, 0.45);
+	}
+
+	:global([data-theme='light']) .hero-title {
+		text-shadow: none;
+	}
+
+	.hero-meta {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 8px;
+		font-size: 13.5px;
+		font-weight: 500;
+		color: var(--text-secondary);
+		margin: 0;
+	}
+
+	.meta-sep {
+		color: var(--text-muted);
+	}
+
+	.running-indicator {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		color: var(--status-ok);
+		font-weight: 600;
+	}
+
+	.running-dot {
+		width: 6px;
+		height: 6px;
+		border-radius: 50%;
+		background: var(--status-ok);
+	}
+
+	.hero-tags {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+
+	.hero-tag {
+		display: inline-flex;
+		align-items: center;
+		height: 24px;
+		padding: 0 10px;
+		border-radius: var(--radius-pill);
+		background: var(--bg-floating);
+		border: 1px solid var(--border-subtle);
+		color: var(--text-secondary);
+		font-size: 11.5px;
+		font-weight: 500;
+		backdrop-filter: blur(12px);
+		-webkit-backdrop-filter: blur(12px);
+	}
+
+	.hero-actions {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 10px;
+		margin-top: 4px;
+	}
+
+	.hero-bottom-extra {
+		width: 100%;
+		min-width: 0;
+	}
+
+	.hero-empty {
+		margin-top: auto;
+		padding: 20px 0;
+	}
+</style>

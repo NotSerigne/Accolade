@@ -1,9 +1,22 @@
 import { writable } from 'svelte/store';
 
+export type LibraryFilterTab = 'all' | 'favorites' | 'completed' | 'in-progress' | 'collections';
+
+export const UNCATEGORIZED_COLLECTION = '__uncategorized__';
+
+const VALID_TABS: readonly LibraryFilterTab[] = [
+	'all',
+	'favorites',
+	'completed',
+	'in-progress',
+	'collections'
+];
+
 export interface GameFilters {
 	status: 'all' | 'todo' | 'in-progress' | 'completed';
 	favorite: 'all' | 'yes' | 'no';
-	collection: string; // 'all' or tag name
+	collection: string; // 'all', UNCATEGORIZED_COLLECTION, or tag name
+	libraryTab: LibraryFilterTab;
 	sortBy: 'name' | 'date' | 'completion' | 'exe_name' | 'remaining_time';
 	sortOrder: 'asc' | 'desc';
 	searchQuery: string;
@@ -14,11 +27,40 @@ const DEFAULT_FILTERS: GameFilters = {
 	status: 'all',
 	favorite: 'all',
 	collection: 'all',
-	sortBy: 'name',
-	sortOrder: 'asc',
+	libraryTab: 'all',
+	sortBy: 'date',
+	sortOrder: 'desc',
 	searchQuery: '',
 	displayMode: 'grid'
 };
+
+function inferTabFromLegacy(raw: Partial<GameFilters>): LibraryFilterTab {
+	if (raw.libraryTab && (VALID_TABS as readonly string[]).includes(raw.libraryTab)) {
+		return raw.libraryTab;
+	}
+	if (raw.favorite === 'yes') return 'favorites';
+	if (raw.status === 'completed') return 'completed';
+	if (raw.status === 'in-progress') return 'in-progress';
+	if (raw.collection && raw.collection !== 'all') return 'collections';
+	return 'all';
+}
+
+function normalizeFilters(raw: Partial<GameFilters>): GameFilters {
+	const merged: GameFilters = {
+		...DEFAULT_FILTERS,
+		...raw
+	};
+	const libraryTab = inferTabFromLegacy(raw);
+	const sortBy = merged.sortBy === 'exe_name' ? 'name' : merged.sortBy;
+	const displayMode = merged.displayMode === 'list' ? 'list' : 'grid';
+
+	return {
+		...merged,
+		libraryTab,
+		sortBy,
+		displayMode
+	};
+}
 
 function createPersistentFilters() {
 	const storageKey = 'accolade_game_filters';
@@ -28,7 +70,10 @@ function createPersistentFilters() {
 		const saved = localStorage.getItem(storageKey);
 		if (saved) {
 			try {
-				initialValue = { ...DEFAULT_FILTERS, ...JSON.parse(saved) };
+				const parsed = JSON.parse(saved) as Partial<GameFilters>;
+				if (parsed && typeof parsed === 'object') {
+					initialValue = normalizeFilters(parsed);
+				}
 			} catch (e) {
 				console.error('Failed to parse saved filters', e);
 			}
@@ -37,20 +82,35 @@ function createPersistentFilters() {
 
 	const { subscribe, set, update } = writable<GameFilters>(initialValue);
 
+	function persist(value: GameFilters) {
+		if (typeof localStorage !== 'undefined') {
+			localStorage.setItem(storageKey, JSON.stringify(value));
+		}
+	}
+
 	return {
 		subscribe,
 		set: (value: GameFilters) => {
-			if (typeof localStorage !== 'undefined') {
-				localStorage.setItem(storageKey, JSON.stringify(value));
-			}
+			persist(value);
 			set(value);
 		},
 		update: (fn: (v: GameFilters) => GameFilters) => {
 			update((v) => {
 				const next = fn(v);
-				if (typeof localStorage !== 'undefined') {
-					localStorage.setItem(storageKey, JSON.stringify(next));
-				}
+				persist(next);
+				return next;
+			});
+		},
+		setTab: (tab: LibraryFilterTab) => {
+			update((v) => {
+				const next: GameFilters = {
+					...v,
+					libraryTab: tab,
+					status: tab === 'completed' ? 'completed' : tab === 'in-progress' ? 'in-progress' : 'all',
+					favorite: tab === 'favorites' ? 'yes' : 'all',
+					collection: tab === 'collections' ? v.collection : 'all'
+				};
+				persist(next);
 				return next;
 			});
 		},

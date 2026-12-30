@@ -22,19 +22,41 @@
 
 	let failedIcons = new SvelteSet<string>();
 
-	function handleIconError(key: string) {
-		failedIcons.add(key);
+	let isCompleted = $derived(totalCount > 0 && unlockedCount >= totalCount);
+	let overallPct = $derived(
+		totalCount <= 0
+			? 0
+			: unlockedCount >= totalCount
+				? 100
+				: Math.min(99, Math.max(0, Math.round((unlockedCount / totalCount) * 100)))
+	);
+
+	function handleIconError(token: string) {
+		failedIcons.add(token);
 	}
 </script>
 
 <div class="progress-map">
-	<div class="map-intro">
-		<div class="map-intro-copy">
-			<h2>{$i18n.t('game.shareCard')}</h2>
-			<p>{$i18n.t('game.timelineStepHint')}</p>
+	<header class="map-intro">
+		<div class="map-intro-top">
+			<div class="map-intro-copy">
+				<h2>{$i18n.t('game.shareCard')}</h2>
+				<p>{$i18n.t('game.timelineStepHint')}</p>
+			</div>
+			<div class="map-overall-progress tabular-nums" class:is-completed={isCompleted}>
+				<span>{unlockedCount} / {totalCount}</span>
+				<span class="map-overall-sep">•</span>
+				<span>{overallPct}%</span>
+			</div>
 		</div>
-		<strong class="map-overall-progress tabular-nums">{unlockedCount}/{totalCount}</strong>
-	</div>
+		<div class="map-overall-track" aria-hidden="true">
+			<div
+				class="map-overall-fill"
+				class:is-completed={isCompleted}
+				style:width="{totalCount > 0 ? Math.min(100, (unlockedCount / totalCount) * 100) : 0}%"
+			></div>
+		</div>
+	</header>
 
 	<div class="map-track">
 		{#each mapAchievements as ach, index (ach.key)}
@@ -46,24 +68,27 @@
 				: ach.desc || $i18n.t('game.achievementToUnlock')}
 			{@const tier = getRarityTier7(ach.completionpercentage)}
 			{@const rarityColor = getRarityCssVar(tier)}
-			{@const pctNum = parseFloat(ach.completionpercentage || '')}
+			{@const pctNum = parseFloat((ach.completionpercentage || '').replace(',', '.'))}
 			{@const hasPct = Number.isFinite(pctNum)}
 			{@const tierLabel = hasPct
 				? rarityLabelByIndex($i18n.language, getRarityTierIndex(tier))
 				: $i18n.t('game.unknown')}
 			{@const pctBar = hasPct ? Math.min(Math.max(pctNum, 0), 100) : 0}
 			{@const iconSrc = isUnlocked ? ach.icon || ach.icon_gray : ach.icon_gray || ach.icon}
+			{@const iconToken = `${ach.key}:${iconSrc || ''}`}
 
 			<button
 				type="button"
 				class="map-card"
 				class:unlocked={isUnlocked}
+				class:is-game-completed={isCompleted && isUnlocked}
 				onclick={() => onSelectAchievement(ach.key)}
 				aria-label={$i18n.t('game.viewDescriptionAria', { name: displayName })}
 			>
 				<div
 					class="map-index tabular-nums"
-					class:complete={isUnlocked}
+					class:unlocked={isUnlocked}
+					class:is-completed={isCompleted && isUnlocked}
 					aria-label={$i18n.t('game.stepIndexAria', {
 						index: index + 1,
 						total: mapAchievements.length
@@ -89,14 +114,14 @@
 							<rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
 							<path d="M7 11V7a5 5 0 0 1 10 0v4" />
 						</svg>
-					{:else if iconSrc && !failedIcons.has(ach.key)}
+					{:else if iconSrc && !failedIcons.has(iconToken)}
 						<img
 							src={iconSrc}
 							alt=""
 							class:muted={!isUnlocked}
 							loading="lazy"
 							decoding="async"
-							onerror={() => handleIconError(ach.key)}
+							onerror={() => handleIconError(iconToken)}
 						/>
 					{:else}
 						<svg
@@ -121,23 +146,32 @@
 				</div>
 
 				<div class="map-content">
-					<div class="map-title" class:is-masked={isMasked}>{displayName}</div>
+					<div class="map-title" class:is-masked={isMasked} class:is-locked={!isUnlocked}>
+						{displayName}
+					</div>
 					<div class="map-desc" class:is-masked={isMasked}>{displayDesc}</div>
 					<div class="map-meta">
-						<span class="map-rarity tabular-nums" style:color={rarityColor}>
-							{tierLabel} · {hasPct ? pctNum.toFixed(1) : '0.0'}%
+						<span class="map-rarity tabular-nums" title={tierLabel}>
+							<span class="map-rarity-dot" style:background={rarityColor} aria-hidden="true"></span>
+							<span>{hasPct ? `${pctNum.toFixed(1)}%` : '—'}</span>
 						</span>
 						<div class="map-rarity-track" aria-hidden="true">
 							<div
 								class="map-rarity-fill"
+								class:unlocked={isUnlocked}
+								class:is-completed={isCompleted && isUnlocked}
 								style:width="{pctBar}%"
-								style:background={rarityColor}
 							></div>
 						</div>
 					</div>
 				</div>
 
-				<div class="map-status" class:complete={isUnlocked} aria-hidden="true">
+				<div
+					class="map-status"
+					class:unlocked={isUnlocked}
+					class:is-completed={isCompleted && isUnlocked}
+					aria-hidden="true"
+				>
 					{#if isUnlocked}
 						<svg
 							width="12"
@@ -164,17 +198,27 @@
 
 <style>
 	.progress-map {
-		padding: 4px 0 24px;
+		display: flex;
+		flex-direction: column;
+		gap: 20px;
 	}
 
 	.map-intro {
 		display: flex;
+		flex-direction: column;
+		gap: 12px;
+		padding: 18px 20px;
+		background: var(--bg-surface);
+		border: 1px solid var(--border-subtle);
+		border-radius: var(--radius-lg);
+	}
+
+	.map-intro-top {
+		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		gap: 16px;
-		margin-bottom: 18px;
-		padding-bottom: 14px;
-		border-bottom: 1px solid var(--border-soft);
+		flex-wrap: wrap;
 	}
 
 	.map-intro-copy {
@@ -182,9 +226,10 @@
 	}
 
 	.map-intro h2 {
-		margin: 0 0 4px;
-		font-size: 16px;
+		margin: 0 0 3px;
+		font-size: 15px;
 		font-weight: 700;
+		letter-spacing: -0.01em;
 		color: var(--text-primary);
 	}
 
@@ -195,61 +240,98 @@
 	}
 
 	.map-overall-progress {
-		color: var(--accent);
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		color: var(--text-primary);
 		font-size: 15px;
 		font-weight: 700;
 		white-space: nowrap;
 	}
 
+	.map-overall-progress.is-completed {
+		color: var(--gold);
+	}
+
+	.map-overall-sep {
+		color: var(--text-muted);
+		font-weight: 500;
+	}
+
+	.map-overall-track {
+		width: 100%;
+		height: 4px;
+		border-radius: var(--radius-pill);
+		background: var(--bg-floating-solid);
+		overflow: hidden;
+	}
+
+	.map-overall-fill {
+		height: 100%;
+		border-radius: inherit;
+		background: var(--text-primary);
+		transition: width 0.3s var(--ease-out);
+	}
+
+	.map-overall-fill.is-completed {
+		background: var(--gold);
+	}
+
 	.map-track {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-		gap: 10px;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 12px;
+	}
+
+	@media (max-width: 900px) {
+		.map-track {
+			grid-template-columns: 1fr;
+		}
 	}
 
 	.map-card {
 		width: 100%;
 		min-width: 0;
-		min-height: 76px;
+		min-height: 78px;
 		display: flex;
 		align-items: center;
-		gap: 11px;
-		padding: 10px 12px;
-		background: var(--surface-1);
-		border: 1px solid var(--border-soft);
-		border-radius: 10px;
+		gap: 12px;
+		padding: 12px 14px;
+		background: var(--bg-surface);
+		border: 1px solid var(--border-subtle);
+		border-radius: 14px;
 		color: inherit;
 		font-family: inherit;
 		text-align: left;
 		cursor: pointer;
 		transition:
-			border-color 0.16s ease,
-			background 0.16s ease,
-			transform 0.18s var(--spring-out);
+			border-color 0.16s var(--ease-out),
+			background 0.16s var(--ease-out),
+			transform 0.16s var(--ease-out);
 	}
 
 	.map-card:hover {
 		transform: translateY(-1px);
-		background: var(--surface-hover);
-		border-color: var(--border-specular);
+		background: var(--bg-surface-elevated);
+		border-color: var(--border-hover);
 	}
 
 	.map-card.unlocked {
-		border-color: color-mix(in srgb, var(--accent) 32%, var(--border-soft));
+		border-color: var(--border-hover);
 	}
 
 	.map-index {
 		width: 38px;
 		height: 38px;
-		border: 1.5px solid var(--border-soft);
+		border: 1px solid var(--border-subtle);
 		border-radius: 50%;
 		flex-shrink: 0;
 		display: flex;
 		align-items: center;
 		justify-content: center;
 		gap: 1px;
-		color: var(--text-secondary);
-		background: var(--surface-2);
+		color: var(--text-muted);
+		background: var(--bg-floating-solid);
 		font-size: 12px;
 		font-weight: 700;
 	}
@@ -260,19 +342,24 @@
 		color: var(--text-muted);
 	}
 
-	.map-index.complete {
-		border-color: var(--completed);
-		color: var(--completed);
+	.map-index.unlocked {
+		border-color: rgba(255, 255, 255, 0.28);
+		color: var(--text-primary);
+	}
+
+	.map-index.is-completed {
+		border-color: rgba(234, 179, 8, 0.55);
+		color: var(--gold);
 	}
 
 	.map-icon {
-		width: 40px;
-		height: 40px;
-		border-radius: 8px;
+		width: 42px;
+		height: 42px;
+		border-radius: 10px;
 		overflow: hidden;
 		flex-shrink: 0;
-		background: var(--surface-2);
-		border: 1px solid var(--border-soft);
+		background: var(--bg-floating-solid);
+		border: 1px solid var(--border-subtle);
 		color: var(--text-muted);
 		display: flex;
 		align-items: center;
@@ -287,8 +374,8 @@
 	}
 
 	.map-icon img.muted {
-		opacity: 0.42;
-		filter: grayscale(0.45);
+		opacity: 0.4;
+		filter: grayscale(0.75);
 	}
 
 	.map-content {
@@ -298,11 +385,15 @@
 
 	.map-title {
 		color: var(--text-primary);
-		font-size: 13px;
+		font-size: 13.5px;
 		font-weight: 600;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
+	}
+
+	.map-title.is-locked {
+		color: var(--text-secondary);
 	}
 
 	.map-title.is-masked {
@@ -310,8 +401,8 @@
 	}
 
 	.map-desc {
-		color: var(--text-muted);
-		font-size: 11.5px;
+		color: var(--text-secondary);
+		font-size: 12px;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -319,53 +410,79 @@
 	}
 
 	.map-desc.is-masked {
+		color: var(--text-muted);
 		font-style: italic;
 	}
 
 	.map-meta {
 		display: flex;
 		align-items: center;
-		gap: 8px;
-		margin-top: 6px;
+		gap: 10px;
+		margin-top: 7px;
 	}
 
 	.map-rarity {
-		font-size: 10px;
-		font-weight: 700;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 11.5px;
+		font-weight: 500;
+		color: var(--text-secondary);
 		white-space: nowrap;
-		text-transform: uppercase;
-		letter-spacing: 0.03em;
+	}
+
+	.map-rarity-dot {
+		width: 6px;
+		height: 6px;
+		border-radius: 50%;
+		flex-shrink: 0;
 	}
 
 	.map-rarity-track {
 		height: 3px;
 		flex: 1;
-		min-width: 24px;
-		border-radius: 999px;
-		background: var(--surface-2);
+		min-width: 28px;
+		border-radius: var(--radius-pill);
+		background: var(--bg-floating-solid);
 		overflow: hidden;
 	}
 
 	.map-rarity-fill {
 		height: 100%;
 		border-radius: inherit;
+		background: var(--text-muted);
+	}
+
+	.map-rarity-fill.unlocked {
+		background: var(--text-primary);
+	}
+
+	.map-rarity-fill.is-completed {
+		background: var(--gold);
 	}
 
 	.map-status {
-		width: 22px;
-		height: 22px;
+		width: 24px;
+		height: 24px;
 		border-radius: 50%;
 		flex-shrink: 0;
 		display: flex;
 		align-items: center;
 		justify-content: center;
 		color: var(--text-muted);
-		border: 1px solid var(--border-soft);
+		background: var(--bg-floating-solid);
+		border: 1px solid var(--border-subtle);
 	}
 
-	.map-status.complete {
-		background: var(--completed);
-		color: var(--completed-text);
-		border-color: var(--completed);
+	.map-status.unlocked {
+		background: var(--active-bg);
+		color: var(--active-text);
+		border-color: transparent;
+	}
+
+	.map-status.is-completed {
+		background: var(--gold);
+		color: #1b1b1b;
+		border-color: transparent;
 	}
 </style>

@@ -14,8 +14,15 @@
 
 {#if visible}
 	<div class="update-toast" role="status">
-		<div class="update-icon">
-			<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+		<div class="update-icon" aria-hidden="true">
+			<svg
+				width="16"
+				height="16"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="2"
+			>
 				<path d="M21 12a9 9 0 1 1-3-6.7" />
 				<polyline points="21 3 21 9 15 9" />
 			</svg>
@@ -29,27 +36,24 @@
 					<p class="update-notes">{$updateState.notes}</p>
 				{/if}
 				<div class="update-actions">
-					<button class="update-btn primary" onclick={installUpdate}>
+					<button type="button" class="update-btn primary" onclick={installUpdate}>
 						{$i18n.t('update.updateNow')}
 					</button>
-					<button class="update-btn ghost" onclick={dismissUpdate}>
+					<button type="button" class="update-btn ghost" onclick={dismissUpdate}>
 						{$i18n.t('update.later')}
 					</button>
 				</div>
 			{:else if $updateState.status === 'downloading'}
 				<p class="update-title">{$i18n.t('update.downloading')}</p>
 				<div class="update-progress-track">
-					<div
-						class="update-progress-fill"
-						style:width="{$updateState.progress ?? 0}%"
-					></div>
+					<div class="update-progress-fill" style:width="{$updateState.progress ?? 0}%"></div>
 				</div>
 			{:else if $updateState.status === 'ready'}
 				<p class="update-title">{$i18n.t('update.ready')}</p>
 			{:else if $updateState.status === 'error'}
 				<p class="update-title error">{$i18n.t('update.error')}</p>
 				<div class="update-actions">
-					<button class="update-btn ghost" onclick={dismissUpdate}>
+					<button type="button" class="update-btn ghost" onclick={dismissUpdate}>
 						{$i18n.t('button.close')}
 					</button>
 				</div>
@@ -69,17 +73,17 @@
 		align-items: flex-start;
 		max-width: 340px;
 		padding: 16px;
-		background: var(--bg-panel);
-		border: 1px solid var(--border-soft);
-		border-radius: 14px;
-		box-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);
-		animation: update-slide-in 0.3s ease;
+		background: var(--bg-surface);
+		border: 1px solid var(--border-hover);
+		border-radius: var(--radius-lg);
+		box-shadow: var(--shadow-modal);
+		animation: update-slide-in 0.28s var(--ease-out);
 	}
 
 	@keyframes update-slide-in {
 		from {
 			opacity: 0;
-			transform: translateY(12px);
+			transform: translateY(10px);
 		}
 		to {
 			opacity: 1;
@@ -95,8 +99,8 @@
 		width: 32px;
 		height: 32px;
 		border-radius: 50%;
-		background: color-mix(in srgb, var(--accent) 18%, transparent);
-		color: var(--accent);
+		background: var(--bg-surface-elevated);
+		color: var(--text-primary);
 	}
 
 	.update-body {
@@ -106,13 +110,13 @@
 
 	.update-title {
 		margin: 0;
-		font-size: 13.5px;
+		font-size: 13px;
 		font-weight: 600;
 		color: var(--text-primary);
 	}
 
 	.update-title.error {
-		color: #e5484d;
+		color: var(--status-err);
 	}
 
 	.update-notes {
@@ -131,24 +135,25 @@
 	}
 
 	.update-btn {
+		height: 32px;
 		border: none;
-		border-radius: 8px;
-		padding: 7px 14px;
-		font-size: 12.5px;
+		border-radius: var(--radius-pill);
+		padding: 0 14px;
+		font-size: 12px;
 		font-weight: 600;
 		cursor: pointer;
 		transition:
-			background 0.15s ease,
-			opacity 0.15s ease;
+			background 0.15s var(--ease-out),
+			opacity 0.15s var(--ease-out);
 	}
 
 	.update-btn.primary {
-		background: var(--accent);
-		color: var(--accent-text, #111);
+		background: var(--active-bg);
+		color: var(--active-text);
 	}
 
 	.update-btn.primary:hover {
-		opacity: 0.88;
+		opacity: 0.9;
 	}
 
 	.update-btn.ghost {
@@ -157,20 +162,22 @@
 	}
 
 	.update-btn.ghost:hover {
+		background: var(--surface-hover);
 		color: var(--text-primary);
 	}
 
 	.update-progress-track {
 		margin-top: 10px;
-		height: 6px;
-		border-radius: 999px;
-		background: var(--border-soft);
+		height: 4px;
+		border-radius: var(--radius-pill);
+		background: var(--bg-floating-solid);
 		overflow: hidden;
 	}
 
 	.update-progress-fill {
 		height: 100%;
-		background: var(--accent);
-		transition: width 0.2s ease;
+		border-radius: var(--radius-pill);
+		background: var(--text-primary);
+		transition: width 0.2s var(--ease-out);
 	}
 </style>

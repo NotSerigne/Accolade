@@ -12,12 +12,15 @@
 			(() => {
 				try {
 					const raw = localStorage.getItem('accolade:theme:v1');
-					if (!raw) return;
+					if (!raw) {
+						document.documentElement.setAttribute('data-theme', 'dark');
+						document.documentElement.style.colorScheme = 'dark';
+						return;
+					}
 					const parsed = JSON.parse(raw);
 					const theme = parsed?.theme;
 					const accent = typeof parsed?.accentColor === 'string' ? parsed.accentColor : null;
 					if (theme !== 'dark' && theme !== 'light' && theme !== 'system') return;
-					if (!accent) return;
 					const root = document.documentElement;
 
 					const resolvedTheme =
@@ -28,8 +31,11 @@
 							: theme;
 
 					root.setAttribute('data-theme', resolvedTheme);
+					root.style.colorScheme = resolvedTheme;
+					if (!accent) return;
+					const lower = accent.trim().toLowerCase();
 					const calibrated =
-						accent.trim().toLowerCase() !== '#c8a96e' ? parsed?.calibrated?.[resolvedTheme] : null;
+						lower !== '#c8a96e' && lower !== '#ffffff' ? parsed?.calibrated?.[resolvedTheme] : null;
 					if (calibrated && typeof calibrated.accent === 'string' && calibrated.accent) {
 						root.style.setProperty('--accent-default', calibrated.accent);
 						root.style.setProperty('--accent', calibrated.accent);
@@ -37,7 +43,6 @@
 							root.style.setProperty('--accent-text', calibrated.text);
 						}
 					}
-					root.style.colorScheme = resolvedTheme;
 				} catch {}
 			})();
 		</script>

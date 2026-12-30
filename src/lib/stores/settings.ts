@@ -85,9 +85,9 @@ export const DEFAULTS: AppSettings = {
 	progressSound: 'Steamdeck.mp3',
 	platinumSound: 'PS5 Platinum.mp3',
 	notificationVolume: 0.7,
-	theme: 'system',
-	accentColor: '#c8a96e',
-	dynamicTheme: true,
+	theme: 'dark',
+	accentColor: '#ffffff',
+	dynamicTheme: false,
 	launchOnStartup: false,
 	startMinimized: false,
 	minimizeToTray: false,
@@ -112,7 +112,8 @@ type ThemeCache = Pick<AppSettings, 'theme' | 'accentColor'> & {
 };
 
 function isCustomAccent(accentColor: string): boolean {
-	return accentColor.trim().toLowerCase() !== DEFAULTS.accentColor.toLowerCase();
+	const normalized = accentColor.trim().toLowerCase();
+	return normalized !== '#ffffff' && normalized !== '#c8a96e' && normalized !== '#18181b';
 }
 
 function readThemeCache(): ThemeCache | null {
