@@ -2,6 +2,7 @@
 	// src/lib/Settings.svelte
 	import { getVersion } from '@tauri-apps/api/app';
 	import { invoke, convertFileSrc } from '@tauri-apps/api/core';
+	import { emit } from '@tauri-apps/api/event';
 	import { open, save as saveDialog } from '@tauri-apps/plugin-dialog';
 	import { get } from 'svelte/store';
 	import AchievementNotif from '$lib/AchievementNotif.svelte';
@@ -38,6 +39,12 @@
 	type SoundSettingKey = 'notificationSound' | 'progressSound' | 'platinumSound';
 	type PreviewKind = 'normal' | 'progress' | 'platinum';
 
+	interface DefaultSearchPath {
+		emulator: string;
+		path: string;
+		exists: boolean;
+	}
+
 	const initialSettings = get(settings);
 	const initialLanguage = initialSettings.language;
 
@@ -62,8 +69,20 @@
 	let isRecordingHudShortcut = $state(false);
 	let appVersion = $state('');
 	let customSounds = $state<Array<{ filename: string; path: string }>>([]);
+	let defaultSearchPaths = $state<DefaultSearchPath[]>([]);
+	let showAllDefaultPaths = $state(false);
 	let systemPrefersDark = $state(
 		typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: dark)').matches : true
+	);
+
+	const detectedDefaultPaths = $derived(defaultSearchPaths.filter((entry) => entry.exists));
+	const hasMissingDefaultPaths = $derived(
+		detectedDefaultPaths.length > 0 && detectedDefaultPaths.length < defaultSearchPaths.length
+	);
+	const visibleDefaultPaths = $derived(
+		showAllDefaultPaths || detectedDefaultPaths.length === 0
+			? defaultSearchPaths
+			: detectedDefaultPaths
 	);
 
 	const resolvedPreviewTheme = $derived<'dark' | 'light'>(
@@ -339,8 +358,17 @@
 		}
 	}
 
+	async function loadDefaultSearchPaths(): Promise<void> {
+		try {
+			defaultSearchPaths = await invoke<DefaultSearchPath[]>('get_default_search_paths');
+		} catch {
+			defaultSearchPaths = [];
+		}
+	}
+
 	void refreshCustomSounds();
 	void loadAppVersion();
+	void loadDefaultSearchPaths();
 
 	async function handleImportSound(targetKey: SoundSettingKey): Promise<void> {
 		try {
@@ -447,12 +475,27 @@
 		}
 	}
 
+	function normalizeSearchPath(p: string): string {
+		const unified = p.trim().replace(/\\/g, '/');
+		const stripped = unified.replace(/\/+$/, '');
+		return (stripped || (unified ? '/' : '')).toLowerCase();
+	}
+
 	async function addPath(): Promise<void> {
 		try {
 			const selected = await open({ directory: true, multiple: false });
-			if (typeof selected === 'string' && !draft.searchPaths.includes(selected)) {
-				draft.searchPaths = [...draft.searchPaths, selected];
+			if (typeof selected !== 'string') return;
+			const normalized = normalizeSearchPath(selected);
+			if (!normalized) return;
+			if (defaultSearchPaths.some((entry) => normalizeSearchPath(entry.path) === normalized)) {
+				showNotice(get(i18n).t('settings.pathAlreadyDefault'), 'info');
+				return;
 			}
+			if (draft.searchPaths.some((p) => normalizeSearchPath(p) === normalized)) {
+				showNotice(get(i18n).t('settings.pathAlreadyAdded'), 'info');
+				return;
+			}
+			draft.searchPaths = [...draft.searchPaths, selected];
 		} catch (e) {
 			console.error('Failed to add search path:', e);
 		}
@@ -505,7 +548,10 @@
 		await store.set('progressSound', draft.progressSound);
 		await store.set('platinumSound', draft.platinumSound);
 		await store.set('notificationVolume', draft.notificationVolume);
+		await store.set('accentColor', draft.accentColor);
+		await store.set('theme', draft.theme);
 		await store.save();
+		await emit('settings-updated').catch(() => {});
 	}
 
 	async function invokeOverlayTest(
@@ -1071,6 +1117,46 @@
 							</button>
 						</div>
 					</BentoCard>
+
+					{#if defaultSearchPaths.length > 0}
+						<BentoCard
+							title={$i18n.t('settings.defaultPathsTitle')}
+							subtitle={$i18n.t('settings.defaultPathsDesc')}
+							padding="md"
+						>
+							{#snippet headerRight()}
+								{#if hasMissingDefaultPaths}
+									<button
+										type="button"
+										class="paths-toggle-btn"
+										aria-expanded={showAllDefaultPaths}
+										onclick={() => (showAllDefaultPaths = !showAllDefaultPaths)}
+									>
+										{showAllDefaultPaths
+											? $i18n.t('settings.defaultPathsToggleHide')
+											: $i18n.t('settings.defaultPathsToggleShow', {
+													count: defaultSearchPaths.length
+												})}
+									</button>
+								{/if}
+							{/snippet}
+
+							<div class="paths-list">
+								{#each visibleDefaultPaths as entry (`${entry.emulator}:${entry.path}`)}
+									<div class="path-row default-path-row" class:is-missing={!entry.exists}>
+										<span class="emulator-pill">{entry.emulator}</span>
+										<span class="path-text" title={entry.path}>{entry.path}</span>
+										{#if entry.exists}
+											<span class="path-status-detected">
+												<span class="path-status-dot" aria-hidden="true"></span>
+												<span>{$i18n.t('settings.defaultPathsDetected')}</span>
+											</span>
+										{/if}
+									</div>
+								{/each}
+							</div>
+						</BentoCard>
+					{/if}
 				{:else if activeTab === 'notifications'}
 					<BentoCard
 						title={$i18n.t('settings.position')}
@@ -1601,7 +1687,7 @@
 												draft.accentColor.toLowerCase() === '#18181b'
 											: draft.accentColor.toLowerCase() === preset.value.toLowerCase()}
 										style="background: {isMonochrome
-											? 'linear-gradient(135deg, #ffffff 50%, #18181b 50%)'
+											? 'linear-gradient(135deg, #ffffff 49.5%, #18181b 50.5%)'
 											: preset.value}"
 										onclick={() => (draft.accentColor = preset.value)}
 										title={$i18n.t(preset.labelKey)}
@@ -2253,6 +2339,65 @@
 		display: flex;
 	}
 
+	.default-path-row.is-missing {
+		opacity: 0.66;
+	}
+
+	.emulator-pill {
+		font-size: 10.5px;
+		font-weight: 600;
+		letter-spacing: 0.02em;
+		padding: 2px 8px;
+		border-radius: var(--radius-pill);
+		background: var(--bg-base);
+		border: 1px solid var(--border-subtle);
+		color: var(--text-secondary);
+		flex-shrink: 0;
+		white-space: nowrap;
+	}
+
+	.path-status-detected {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 11px;
+		font-weight: 500;
+		color: var(--status-ok);
+		flex-shrink: 0;
+		white-space: nowrap;
+	}
+
+	.path-status-dot {
+		width: 6px;
+		height: 6px;
+		border-radius: 50%;
+		background: var(--status-ok);
+		flex-shrink: 0;
+	}
+
+	.paths-toggle-btn {
+		height: 28px;
+		padding: 0 11px;
+		border-radius: var(--radius-pill);
+		border: 1px solid var(--border-subtle);
+		background: var(--bg-surface-elevated);
+		color: var(--text-secondary);
+		font-size: 11.5px;
+		font-weight: 500;
+		cursor: pointer;
+		white-space: nowrap;
+		transition:
+			background var(--dur-fast) var(--ease-out),
+			border-color var(--dur-fast) var(--ease-out),
+			color var(--dur-fast) var(--ease-out);
+	}
+
+	.paths-toggle-btn:hover {
+		background: var(--surface-hover);
+		border-color: var(--border-hover);
+		color: var(--text-primary);
+	}
+
 	/* ── Notifications Grid & Sounds ── */
 	.notif-grid-layout {
 		display: grid;
@@ -2638,28 +2783,26 @@
 		align-items: center;
 		gap: 10px;
 		flex-wrap: wrap;
+		padding: 5px 4px;
+		margin: -5px -4px;
 	}
 
 	.accent-swatch {
 		width: 26px;
 		height: 26px;
 		border-radius: 50%;
-		border: 1.5px solid transparent;
-		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 16%, transparent);
+		border: none;
+		padding: 0;
+		box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.36);
 		cursor: pointer;
 		transition:
 			transform var(--dur-fast) var(--ease-spring),
-			border-color var(--dur-fast) var(--ease-out),
 			box-shadow var(--dur-fast) var(--ease-out);
 		flex-shrink: 0;
 	}
 
 	.accent-swatch.is-monochrome {
-		border-color: color-mix(in srgb, var(--text-primary) 26%, transparent);
-	}
-
-	:global([data-theme='light']) .accent-swatch.is-monochrome {
-		border-color: rgba(24, 24, 27, 0.34);
+		box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.45);
 	}
 
 	.accent-swatch:hover {
@@ -2667,12 +2810,11 @@
 	}
 
 	.accent-swatch.active {
-		border-color: var(--bg-surface);
 		box-shadow:
-			inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 16%, transparent),
+			inset 0 0 0 1px rgba(128, 128, 128, 0.36),
 			0 0 0 2px var(--bg-surface),
-			0 0 0 4px var(--text-primary);
-		transform: scale(1.06);
+			0 0 0 3.5px var(--text-primary);
+		transform: scale(1.04);
 	}
 
 	.custom-color-wrap {

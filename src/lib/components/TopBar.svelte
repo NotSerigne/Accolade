@@ -48,6 +48,12 @@
 			$steamUser?.personaname || $settings.raUsername || $i18n.t('settings.unknownPlayer')
 		)
 	);
+	let avatarLoadError = $state(false);
+
+	$effect(() => {
+		void $steamUser?.avatarfull;
+		avatarLoadError = false;
+	});
 
 	function preloadNav(target: 'home' | 'library' | 'progression' | 'captures') {
 		if (target === 'home') {
@@ -275,26 +281,52 @@
 		<div class="avatar-wrap" bind:this={avatarWrapEl}>
 			<button
 				type="button"
-				class="circle-btn avatar-btn"
+				class="avatar-btn"
 				class:open={profileOpen}
 				aria-haspopup="true"
 				aria-expanded={profileOpen}
 				aria-label={displayName}
+				title={`${displayName} · LVL ${$profileRank.level} (${$profileRank.progressPct}%)`}
 				onclick={() => (profileOpen = !profileOpen)}
 			>
-				{#if $steamUser?.avatarfull}
-					<img src={$steamUser.avatarfull} alt={displayName} />
-				{:else}
-					<span class="avatar-initials">{avatarInitials}</span>
-				{/if}
+				<svg class="avatar-ring" viewBox="0 0 40 40" width="40" height="40" aria-hidden="true">
+					<circle class="avatar-ring-track" cx="20" cy="20" r="18.5" fill="none" />
+					<circle
+						class="avatar-ring-progress"
+						class:is-empty={$profileRank.progressPct <= 0}
+						cx="20"
+						cy="20"
+						r="18.5"
+						fill="none"
+						stroke-dasharray="116.24"
+						stroke-dashoffset={116.24 *
+							(1 - Math.max(0, Math.min(100, $profileRank.progressPct)) / 100)}
+					/>
+				</svg>
+				<span class="avatar-media">
+					{#if $steamUser?.avatarfull && !avatarLoadError}
+						<img
+							src={$steamUser.avatarfull}
+							alt={displayName}
+							onerror={() => (avatarLoadError = true)}
+						/>
+					{:else}
+						<span class="avatar-initials">{avatarInitials}</span>
+					{/if}
+				</span>
+				<span class="avatar-level-pill" aria-hidden="true">{$profileRank.level}</span>
 			</button>
 
 			{#if profileOpen}
 				<div class="profile-popover" role="region" aria-label={displayName}>
 					<div class="popover-head">
 						<div class="popover-avatar">
-							{#if $steamUser?.avatarfull}
-								<img src={$steamUser.avatarfull} alt={displayName} />
+							{#if $steamUser?.avatarfull && !avatarLoadError}
+								<img
+									src={$steamUser.avatarfull}
+									alt={displayName}
+									onerror={() => (avatarLoadError = true)}
+								/>
 							{:else}
 								<span>{avatarInitials}</span>
 							{/if}
@@ -431,6 +463,7 @@
 		display: flex;
 		align-items: center;
 		gap: 12px;
+		overflow: visible;
 		pointer-events: none;
 	}
 
@@ -498,6 +531,7 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
+		overflow: visible;
 		flex-shrink: 0;
 	}
 
@@ -524,8 +558,7 @@
 			transform var(--dur-fast) var(--ease-out);
 	}
 
-	.circle-btn:hover:not(:disabled),
-	.circle-btn.open {
+	.circle-btn:hover:not(:disabled) {
 		color: var(--text-primary);
 		border-color: var(--border-hover);
 		background: var(--bg-surface-elevated);
@@ -608,14 +641,82 @@
 	.avatar-wrap {
 		position: relative;
 		flex-shrink: 0;
+		overflow: visible;
 	}
 
 	.avatar-btn {
+		position: relative;
+		width: 40px;
+		height: 40px;
+		border-radius: 50%;
+		overflow: visible;
 		padding: 0;
-		overflow: hidden;
+		border: none;
+		background: transparent;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		cursor: pointer;
+		color: var(--text-primary);
+		transition: transform var(--dur-fast) var(--ease-out);
 	}
 
-	.avatar-btn img {
+	.avatar-btn:hover {
+		transform: translateY(-1px);
+	}
+
+	.avatar-btn:focus-visible {
+		outline: none;
+		box-shadow:
+			0 0 0 2px var(--bg-base),
+			0 0 0 4px var(--accent);
+	}
+
+	.avatar-ring {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		transform: rotate(-90deg);
+		pointer-events: none;
+		z-index: 1;
+	}
+
+	.avatar-ring-track {
+		stroke: var(--border-hover);
+		stroke-width: 2.2;
+	}
+
+	.avatar-ring-progress {
+		stroke: var(--accent);
+		stroke-width: 2.2;
+		stroke-linecap: round;
+		transition:
+			stroke-dashoffset var(--dur-slow) var(--ease-out),
+			opacity var(--dur-fast) var(--ease-out);
+	}
+
+	.avatar-ring-progress.is-empty {
+		opacity: 0;
+	}
+
+	.avatar-media {
+		position: relative;
+		z-index: 1;
+		width: 32px;
+		height: 32px;
+		border-radius: 50%;
+		overflow: hidden;
+		background: var(--bg-floating-solid);
+		border: 1px solid var(--border-subtle);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		transition: border-color var(--dur-fast) var(--ease-out);
+	}
+
+	.avatar-media img {
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
@@ -623,10 +724,51 @@
 	}
 
 	.avatar-initials {
-		font-size: 12px;
+		font-size: 11px;
 		font-weight: 700;
+		line-height: 1;
 		color: var(--text-primary);
 		letter-spacing: 0.02em;
+	}
+
+	.avatar-level-pill {
+		position: absolute;
+		left: 50%;
+		bottom: -5px;
+		transform: translateX(-50%);
+		z-index: 2;
+		min-width: 18px;
+		height: 15px;
+		padding: 0 5px;
+		border-radius: var(--radius-pill);
+		background: var(--bg-floating-solid);
+		border: 1px solid var(--border-hover);
+		color: var(--text-primary);
+		font-size: 9.5px;
+		font-weight: 700;
+		line-height: 1;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		font-variant-numeric: tabular-nums;
+		box-shadow: 0 2px 6px rgba(0, 0, 0, 0.48);
+		pointer-events: none;
+		transition: border-color var(--dur-fast) var(--ease-out);
+	}
+
+	:global([data-theme='light']) .avatar-level-pill {
+		background: var(--bg-surface);
+		box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+	}
+
+	.avatar-btn:hover .avatar-media,
+	.avatar-btn.open .avatar-media {
+		border-color: var(--border-hover);
+	}
+
+	.avatar-btn:hover .avatar-level-pill,
+	.avatar-btn.open .avatar-level-pill {
+		border-color: var(--accent-border);
 	}
 
 	.profile-popover {
@@ -941,9 +1083,23 @@
 		.right-controls {
 			gap: 6px;
 		}
-		.circle-btn {
+		.circle-btn,
+		.avatar-btn {
 			width: 36px;
 			height: 36px;
+		}
+		.avatar-media {
+			width: 28px;
+			height: 28px;
+		}
+		.avatar-initials {
+			font-size: 10px;
+		}
+		.avatar-level-pill {
+			min-width: 16px;
+			height: 14px;
+			padding: 0 4px;
+			font-size: 9px;
 		}
 	}
 
@@ -960,6 +1116,10 @@
 
 		.nav-tab,
 		.circle-btn,
+		.avatar-btn,
+		.avatar-ring-progress,
+		.avatar-media,
+		.avatar-level-pill,
 		.sync-icon,
 		.xp-fill,
 		.popover-running,
@@ -969,6 +1129,7 @@
 		}
 
 		.circle-btn:hover:not(:disabled),
+		.avatar-btn:hover,
 		.circle-btn:hover:not(:disabled):not(.is-syncing) .sync-icon,
 		.settings-cta:hover {
 			transform: none;

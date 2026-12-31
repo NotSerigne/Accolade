@@ -67,7 +67,9 @@ export async function refreshSteamUser() {
 		writeCachedSteamUser(user);
 	} catch (err) {
 		console.error('Failed to fetch steam user:', err);
-		steamUser.set(null);
-		writeCachedSteamUser(null);
+		if (get(steamUser)?.steamid !== s.steamId) {
+			steamUser.set(null);
+			writeCachedSteamUser(null);
+		}
 	}
 }

@@ -132,9 +132,9 @@
 						<div class="progress-icon-wrap">
 							{#if notifStyle === 'xbox360'}
 								<div class="xbox-orb xbox-orb-sm" aria-hidden="true">
-									<svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+									<svg width="16" height="16" viewBox="0 0 24 24" fill="none">
 										<path
-											d="M7 5h10v4a5 5 0 0 1-10 0V5zm5 9v5m-3 0h6"
+											d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6m12 5h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22m7-7.34V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22M18 2H6v7a6 6 0 0 0 12 0V2Z"
 											stroke="currentColor"
 											stroke-width="2"
 											stroke-linecap="round"
@@ -194,7 +194,7 @@
 						<div class="icon-wrap">
 							{#if notifStyle === 'xbox360'}
 								<div class="xbox-orb" class:xbox-orb-platinum={isPlatinum} aria-hidden="true">
-									<svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+									<svg width="20" height="20" viewBox="0 0 24 24" fill="none">
 										<path
 											d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6m12 5h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22m7-7.34V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22M18 2H6v7a6 6 0 0 0 12 0V2Z"
 											stroke="currentColor"
@@ -260,7 +260,7 @@
 
 						{#if notifStyle === 'ps5'}
 							<div class="ps5-trophy" class:ps5-trophy-platinum={isPlatinum} aria-hidden="true">
-								<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+								<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
 									<path
 										d="M19 4h-2V3a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v1H5a1 1 0 0 0-1 1v2a4 4 0 0 0 3.23 3.93A5.02 5.02 0 0 0 11 13.9V17H8a1 1 0 0 0-1 1v2H6a1 1 0 0 0 0 2h12a1 1 0 0 0 0-2h-1v-2a1 1 0 0 0-1-1h-3v-3.1a5.02 5.02 0 0 0 3.77-2.97A4 4 0 0 0 20 7V5a1 1 0 0 0-1-1ZM6 7V6h1v2.83A2 2 0 0 1 6 7Zm12 0a2 2 0 0 1-1 1.83V6h1v1Z"
 									/>
@@ -342,7 +342,7 @@
 	}
 
 	.notif-wrapper.is-preview {
-		padding: 14px 16px;
+		padding: 16px 18px;
 		pointer-events: none;
 	}
 
@@ -352,7 +352,7 @@
 	}
 
 	.notif-wrapper.is-progress.is-preview {
-		padding: 12px 16px;
+		padding: 14px 18px;
 	}
 
 	/* =========================================================================
@@ -783,60 +783,76 @@
 	}
 
 	/* =========================================================================
-	   Skin: PS5
+	   Skin: PS5 (Obsidian System Banner)
 	   ========================================================================= */
 	.notif-wrapper[data-skin='ps5'] .card {
-		background: linear-gradient(135deg, rgba(22, 27, 40, 0.96), rgba(14, 17, 26, 0.96));
-		border-radius: 22px;
-		border: 1px solid rgba(173, 206, 255, 0.22);
+		background: rgba(14, 15, 19, 0.94);
+		backdrop-filter: blur(20px) saturate(135%);
+		-webkit-backdrop-filter: blur(20px) saturate(135%);
+		border-radius: 16px;
+		border: 1px solid rgba(255, 255, 255, 0.1);
 		box-shadow:
-			inset 0 1px 0 rgba(255, 255, 255, 0.16),
-			0 10px 28px rgba(0, 0, 0, 0.58);
+			inset 0 1px 0 rgba(255, 255, 255, 0.14),
+			0 16px 36px rgba(0, 0, 0, 0.52);
 	}
 
 	.notif-wrapper[data-skin='ps5'] .card-platinum {
-		border-color: rgba(147, 197, 253, 0.65);
+		border-color: rgba(203, 224, 255, 0.34);
 		box-shadow:
-			inset 0 1px 0 rgba(224, 242, 254, 0.35),
-			0 0 22px rgba(96, 165, 250, 0.28),
-			0 10px 28px rgba(0, 0, 0, 0.62);
+			inset 0 1px 0 rgba(226, 239, 255, 0.28),
+			0 0 0 1px rgba(186, 214, 255, 0.12),
+			0 16px 38px rgba(0, 0, 0, 0.58);
 	}
 
 	.notif-wrapper[data-skin='ps5'] .body {
-		padding: 13px 16px;
-		gap: 12px;
+		padding: 13px 15px;
+		gap: 13px;
 	}
 
 	.notif-wrapper[data-skin='ps5'] .icon,
 	.notif-wrapper[data-skin='ps5'] .icon-placeholder {
-		width: 52px;
-		height: 52px;
-		border-radius: 12px;
-		background: rgba(255, 255, 255, 0.06);
-		border: 1px solid rgba(255, 255, 255, 0.14);
-		color: #cbd5e1;
+		width: 48px;
+		height: 48px;
+		border-radius: 10px;
+		background: rgba(255, 255, 255, 0.05);
+		border: 1px solid rgba(255, 255, 255, 0.12);
+		color: #a8b8d0;
+	}
+
+	.notif-wrapper[data-skin='ps5'] .card-platinum .icon,
+	.notif-wrapper[data-skin='ps5'] .card-platinum .icon-placeholder {
+		border-color: rgba(203, 224, 255, 0.3);
 	}
 
 	.notif-wrapper[data-skin='ps5'] .skin-kicker {
-		color: #93c5fd;
-		letter-spacing: 0.09em;
+		color: #a8b8d0;
+		font-weight: 600;
+		letter-spacing: 0.085em;
 	}
 
 	.notif-wrapper[data-skin='ps5'] .skin-kicker-platinum {
-		color: #e0f2fe;
+		color: #e2efff;
 	}
 
 	.notif-wrapper[data-skin='ps5'] .name {
 		font-size: 14.5px;
+		font-weight: 600;
+		letter-spacing: -0.015em;
 		color: #f8fafc;
 	}
 
 	.notif-wrapper[data-skin='ps5'] .desc {
-		font-size: 11.5px;
-		color: #cbd5e1;
+		font-size: 12px;
+		color: #9aa4b4;
+	}
+
+	.notif-wrapper[data-skin='ps5'] .meta {
+		color: #7e8899;
 	}
 
 	.ps5-trophy {
+		position: relative;
+		overflow: hidden;
 		width: 38px;
 		height: 38px;
 		border-radius: 50%;
@@ -844,73 +860,144 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		background: rgba(148, 163, 184, 0.14);
-		border: 1px solid rgba(203, 213, 225, 0.28);
-		color: #e2e8f0;
+		background: linear-gradient(
+			155deg,
+			rgba(226, 232, 240, 0.18) 0%,
+			rgba(100, 116, 139, 0.12) 55%,
+			rgba(30, 35, 45, 0.34) 100%
+		);
+		border: 1px solid rgba(226, 232, 240, 0.24);
+		box-shadow:
+			inset 0 1px 0 rgba(255, 255, 255, 0.2),
+			inset 0 -1px 2px rgba(0, 0, 0, 0.36);
+		color: #dce3ee;
 	}
 
 	.ps5-trophy-platinum {
-		background: radial-gradient(circle at 35% 30%, #e0f2fe, #60a5fa 65%, #1d4ed8);
-		border-color: rgba(255, 255, 255, 0.6);
-		color: #ffffff;
-		box-shadow: 0 0 14px rgba(96, 165, 250, 0.45);
+		background: linear-gradient(
+			145deg,
+			rgba(226, 239, 255, 0.32) 0%,
+			rgba(148, 163, 184, 0.2) 50%,
+			rgba(51, 65, 85, 0.38) 100%
+		);
+		border-color: rgba(226, 239, 255, 0.56);
+		color: #f0f6ff;
+		box-shadow:
+			inset 0 1px 0 rgba(255, 255, 255, 0.45),
+			0 0 10px rgba(186, 214, 255, 0.18);
+	}
+
+	.ps5-trophy-platinum::after {
+		content: '';
+		position: absolute;
+		inset: -40%;
+		background: linear-gradient(
+			115deg,
+			transparent 38%,
+			rgba(255, 255, 255, 0.42) 50%,
+			transparent 62%
+		);
+		transform: translateX(-100%);
+		animation: ps5-trophy-shimmer 3.2s ease-in-out infinite;
+		pointer-events: none;
+	}
+
+	@keyframes ps5-trophy-shimmer {
+		0%,
+		58% {
+			transform: translateX(-100%);
+		}
+		100% {
+			transform: translateX(100%);
+		}
 	}
 
 	.notif-wrapper[data-skin='ps5'] .progress-card {
-		border-radius: 20px;
-		padding: 11px 15px 12px;
+		border-radius: 14px;
+		padding: 11px 14px 12px;
+		gap: 9px;
+	}
+
+	.notif-wrapper[data-skin='ps5'] .progress-icon,
+	.notif-wrapper[data-skin='ps5'] .progress-icon-fallback {
+		border-radius: 8px;
+		background: rgba(255, 255, 255, 0.05);
+		border-color: rgba(255, 255, 255, 0.11);
+		color: #a8b8d0;
+	}
+
+	.notif-wrapper[data-skin='ps5'] .progress-kicker {
+		color: #a8b8d0;
+	}
+
+	.notif-wrapper[data-skin='ps5'] .progress-title {
+		color: #f8fafc;
+	}
+
+	.notif-wrapper[data-skin='ps5'] .progress-counter {
+		color: #9aa4b4;
 	}
 
 	.notif-wrapper[data-skin='ps5'] .milestone-badge {
-		background: rgba(96, 165, 250, 0.22);
-		color: #bfdbfe;
-		border: 1px solid rgba(147, 197, 253, 0.35);
+		background: rgba(96, 165, 250, 0.16);
+		color: #dbeafe;
+		border: 1px solid rgba(147, 197, 253, 0.3);
+	}
+
+	.notif-wrapper[data-skin='ps5'] .progress-track {
+		height: 3.5px;
+		background: rgba(255, 255, 255, 0.1);
 	}
 
 	.notif-wrapper[data-skin='ps5'] .progress-bar {
-		background: linear-gradient(90deg, #3b82f6, #93c5fd);
+		background: linear-gradient(90deg, #3b82f6 0%, #60a5fa 65%, #93c5fd 100%);
 	}
 
 	/* =========================================================================
-	   Skin: Xbox 360
+	   Skin: Xbox 360 (Modern Brushed Gunmetal Capsule)
 	   ========================================================================= */
 	.notif-wrapper[data-skin='xbox360'] .card {
 		border-radius: 999px;
-		background: linear-gradient(180deg, #3d4349 0%, #272b30 48%, #1a1d21 100%);
-		border: 1.5px solid rgba(255, 255, 255, 0.22);
+		background: linear-gradient(180deg, #2b2f35 0%, #1d2025 55%, #16181c 100%);
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+		border: 1px solid rgba(255, 255, 255, 0.16);
 		box-shadow:
-			inset 0 1px 0 rgba(255, 255, 255, 0.28),
-			0 8px 24px rgba(0, 0, 0, 0.62);
+			inset 0 1px 0 rgba(255, 255, 255, 0.18),
+			inset 0 -1px 0 rgba(0, 0, 0, 0.4),
+			0 14px 32px rgba(0, 0, 0, 0.56);
 	}
 
 	.notif-wrapper[data-skin='xbox360'] .card-platinum {
-		border-color: rgba(250, 204, 21, 0.72);
+		border-color: rgba(250, 204, 21, 0.52);
 		box-shadow:
-			inset 0 1px 0 rgba(254, 240, 138, 0.38),
-			0 0 18px rgba(234, 179, 8, 0.32),
-			0 8px 24px rgba(0, 0, 0, 0.62);
+			inset 0 1px 0 rgba(254, 240, 138, 0.28),
+			0 0 0 1px rgba(234, 179, 8, 0.14),
+			0 14px 34px rgba(0, 0, 0, 0.6);
 	}
 
 	.notif-wrapper[data-skin='xbox360'] .body {
-		padding: 10px 16px 10px 11px;
+		padding: 9px 18px 9px 10px;
 		gap: 12px;
 	}
 
 	.xbox-orb {
-		width: 48px;
-		height: 48px;
+		width: 44px;
+		height: 44px;
 		border-radius: 50%;
+		flex-shrink: 0;
 		background: radial-gradient(
-			circle at 32% 28%,
-			#86efac 0%,
-			#22c55e 42%,
-			#107c10 82%,
-			#064e06 100%
+			circle at 32% 24%,
+			#4ade80 0%,
+			#22c55e 28%,
+			#107c10 72%,
+			#0a4f0a 100%
 		);
-		border: 2px solid rgba(255, 255, 255, 0.55);
+		border: 1.5px solid rgba(255, 255, 255, 0.38);
 		box-shadow:
-			0 0 14px rgba(34, 197, 94, 0.55),
-			inset 0 2px 4px rgba(255, 255, 255, 0.45);
+			inset 0 1.5px 3px rgba(255, 255, 255, 0.35),
+			inset 0 -2px 4px rgba(0, 0, 0, 0.3),
+			0 0 12px rgba(34, 197, 94, 0.32);
 		color: #ffffff;
 		display: flex;
 		align-items: center;
@@ -920,26 +1007,32 @@
 
 	.xbox-orb-platinum {
 		background: radial-gradient(
-			circle at 32% 28%,
-			#fef9c3 0%,
-			#facc15 45%,
-			#ca8a04 82%,
-			#854d0e 100%
+			circle at 32% 24%,
+			#fef3c7 0%,
+			#f59e0b 38%,
+			#b45309 78%,
+			#78350f 100%
 		);
+		border-color: rgba(254, 240, 138, 0.62);
 		box-shadow:
-			0 0 16px rgba(250, 204, 21, 0.65),
-			inset 0 2px 4px rgba(255, 255, 255, 0.55);
+			inset 0 1.5px 3px rgba(255, 255, 255, 0.42),
+			inset 0 -2px 4px rgba(0, 0, 0, 0.28),
+			0 0 14px rgba(234, 179, 8, 0.34);
 	}
 
 	.xbox-orb-sm {
 		width: 32px;
 		height: 32px;
-		border-width: 1.5px;
+		border-width: 1px;
+		box-shadow:
+			inset 0 1px 2px rgba(255, 255, 255, 0.3),
+			0 0 8px rgba(34, 197, 94, 0.26);
 	}
 
 	.notif-wrapper[data-skin='xbox360'] .skin-kicker {
 		color: #4ade80;
 		font-weight: 700;
+		letter-spacing: 0.08em;
 	}
 
 	.notif-wrapper[data-skin='xbox360'] .skin-kicker-platinum {
@@ -947,61 +1040,90 @@
 	}
 
 	.notif-wrapper[data-skin='xbox360'] .name {
-		font-size: 14.5px;
-		color: #ffffff;
+		font-size: 14px;
+		font-weight: 600;
+		letter-spacing: -0.015em;
+		color: #f8fafc;
 	}
 
 	.notif-wrapper[data-skin='xbox360'] .desc {
 		font-size: 11.5px;
-		color: #d1d5db;
+		color: #b8c0cc;
 	}
 
 	.notif-wrapper[data-skin='xbox360'] .meta {
-		color: #b4bcc7;
+		color: #8c96a6;
 	}
 
 	.notif-wrapper[data-skin='xbox360'] .progress-card {
-		border-radius: 26px;
-		padding: 10px 18px 11px;
-		gap: 8px;
+		border-radius: 22px;
+		padding: 10px 16px;
+		gap: 9px;
+	}
+
+	.notif-wrapper[data-skin='xbox360'] .progress-kicker {
+		color: #4ade80;
+		font-weight: 700;
+	}
+
+	.notif-wrapper[data-skin='xbox360'] .progress-title {
+		color: #f8fafc;
 	}
 
 	.notif-wrapper[data-skin='xbox360'] .progress-track {
 		width: 100%;
 		height: 4px;
-		background: rgba(0, 0, 0, 0.45);
+		background: rgba(0, 0, 0, 0.42);
+		box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.35);
 	}
 
 	.notif-wrapper[data-skin='xbox360'] .milestone-badge {
-		background: #107c10;
-		color: #ecfdf5;
-		border: 1px solid #4ade80;
+		background: rgba(16, 124, 16, 0.38);
+		color: #dcfce7;
+		border: 1px solid rgba(74, 222, 128, 0.45);
 	}
 
 	.notif-wrapper[data-skin='xbox360'] .progress-bar {
-		background: linear-gradient(90deg, #107c10, #4ade80);
+		background: linear-gradient(90deg, #107c10 0%, #22c55e 60%, #4ade80 100%);
 	}
 
 	/* =========================================================================
-	   Skin: Steam Deck
+	   Skin: Steam Deck (Modern SteamOS / Big Picture Slate)
 	   ========================================================================= */
 	.notif-wrapper[data-skin='steamdeck'] .card {
-		border-radius: 4px;
-		background: #1a1d24;
+		border-radius: 8px;
+		background: rgba(23, 26, 33, 0.96);
+		backdrop-filter: blur(16px);
+		-webkit-backdrop-filter: blur(16px);
 		border: 1px solid rgba(255, 255, 255, 0.08);
-		border-bottom: 3px solid #1a9fff;
-		box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
+		box-shadow:
+			inset 0 1px 0 rgba(255, 255, 255, 0.06),
+			0 14px 32px rgba(0, 0, 0, 0.56);
+	}
+
+	.notif-wrapper[data-skin='steamdeck'] .card:not(.progress-card)::after {
+		content: '';
+		position: absolute;
+		inset: auto 0 0 0;
+		height: 2px;
+		background: linear-gradient(90deg, #1a9fff 0%, #66c0f4 100%);
+		pointer-events: none;
 	}
 
 	.notif-wrapper[data-skin='steamdeck'] .card-platinum {
-		border-bottom-color: #facc15;
+		border-color: rgba(234, 179, 8, 0.32);
 		box-shadow:
-			0 0 0 1px rgba(250, 204, 21, 0.25),
-			0 10px 26px rgba(0, 0, 0, 0.65);
+			inset 0 1px 0 rgba(254, 240, 138, 0.12),
+			0 0 0 1px rgba(234, 179, 8, 0.12),
+			0 14px 34px rgba(0, 0, 0, 0.6);
+	}
+
+	.notif-wrapper[data-skin='steamdeck'] .card-platinum::after {
+		background: linear-gradient(90deg, #ca8a04 0%, #eab308 50%, #facc15 100%);
 	}
 
 	.notif-wrapper[data-skin='steamdeck'] .body {
-		padding: 12px 14px;
+		padding: 12px 14px 13px;
 		gap: 12px;
 	}
 
@@ -1009,24 +1131,30 @@
 	.notif-wrapper[data-skin='steamdeck'] .icon-placeholder {
 		width: 50px;
 		height: 50px;
-		border-radius: 3px;
+		border-radius: 6px;
 		background: #232833;
 		border-color: rgba(255, 255, 255, 0.1);
 		color: #94a3b8;
 	}
 
+	.notif-wrapper[data-skin='steamdeck'] .card-platinum .icon,
+	.notif-wrapper[data-skin='steamdeck'] .card-platinum .icon-placeholder {
+		border-color: rgba(234, 179, 8, 0.45);
+	}
+
 	.notif-wrapper[data-skin='steamdeck'] .skin-kicker {
-		color: #1a9fff;
+		color: #66c0f4;
 		letter-spacing: 0.08em;
 	}
 
 	.notif-wrapper[data-skin='steamdeck'] .skin-kicker-platinum {
-		color: #facc15;
+		color: #eab308;
 	}
 
 	.notif-wrapper[data-skin='steamdeck'] .name {
-		font-size: 14.5px;
-		font-weight: 700;
+		font-size: 14px;
+		font-weight: 600;
+		letter-spacing: -0.01em;
 		color: #f1f5f9;
 	}
 
@@ -1035,28 +1163,47 @@
 		color: #94a3b8;
 	}
 
+	.notif-wrapper[data-skin='steamdeck'] .meta {
+		color: #7c8b9e;
+	}
+
 	.notif-wrapper[data-skin='steamdeck'] .progress-card {
-		border-radius: 4px;
-		border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-		padding: 11px 14px;
+		border-radius: 8px;
+		padding: 11px 14px 12px;
+		gap: 9px;
 	}
 
 	.notif-wrapper[data-skin='steamdeck'] .progress-icon,
 	.notif-wrapper[data-skin='steamdeck'] .progress-icon-fallback {
-		border-radius: 3px;
+		border-radius: 6px;
 		background: #232833;
+		border-color: rgba(255, 255, 255, 0.1);
+		color: #94a3b8;
+	}
+
+	.notif-wrapper[data-skin='steamdeck'] .progress-kicker {
+		color: #66c0f4;
+	}
+
+	.notif-wrapper[data-skin='steamdeck'] .progress-title {
+		color: #f1f5f9;
+	}
+
+	.notif-wrapper[data-skin='steamdeck'] .progress-counter {
+		color: #94a3b8;
 	}
 
 	.notif-wrapper[data-skin='steamdeck'] .milestone-badge {
-		border-radius: 3px;
-		background: #1a9fff;
-		color: #0b1220;
+		border-radius: 5px;
+		background: rgba(26, 159, 255, 0.18);
+		color: #dbeafe;
+		border: 1px solid rgba(102, 192, 244, 0.32);
 	}
 
 	.notif-wrapper[data-skin='steamdeck'] .progress-track {
-		border-radius: 2px;
+		border-radius: 3px;
 		height: 4px;
-		background: #282e3b;
+		background: rgba(255, 255, 255, 0.1);
 	}
 
 	.notif-wrapper[data-skin='steamdeck'] .progress-bar {
@@ -1064,28 +1211,24 @@
 	}
 
 	/* =========================================================================
-	   Skin: Retro 8-bit
+	   Skin: Retro (Modern Arcade Pixel Card)
 	   ========================================================================= */
 	.notif-wrapper[data-skin='retro'] {
-		font-family: 'Cascadia Mono', 'JetBrains Mono', 'Consolas', monospace;
+		font-family: 'Cascadia Mono', 'JetBrains Mono', 'SF Mono', 'Consolas', monospace;
 	}
 
 	.notif-wrapper[data-skin='retro'] .card {
 		border-radius: 0;
-		background: #0a0b12;
-		border: 2px solid #00f0ff;
-		box-shadow:
-			0 0 0 2px #0a0b12,
-			0 0 0 4px #ffd700,
-			4px 4px 0 4px rgba(0, 0, 0, 0.85);
+		background: #0d0f18;
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+		border: 2px solid #38bdf8;
+		box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.72);
 	}
 
 	.notif-wrapper[data-skin='retro'] .card-platinum {
-		border-color: #ffd700;
-		box-shadow:
-			0 0 0 2px #0a0b12,
-			0 0 0 4px #00f0ff,
-			4px 4px 0 4px rgba(0, 0, 0, 0.85);
+		border-color: #facc15;
+		box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.78);
 	}
 
 	.notif-wrapper[data-skin='retro'] .body {
@@ -1095,130 +1238,164 @@
 
 	.notif-wrapper[data-skin='retro'] .icon,
 	.notif-wrapper[data-skin='retro'] .icon-placeholder {
-		width: 48px;
-		height: 48px;
+		width: 46px;
+		height: 46px;
 		border-radius: 0;
-		border: 2px solid #ffd700;
-		background: #151726;
-		color: #ffd700;
+		image-rendering: pixelated;
+		border: 2px solid rgba(255, 255, 255, 0.22);
+		background: #161926;
+		color: #38bdf8;
+	}
+
+	.notif-wrapper[data-skin='retro'] .card-platinum .icon,
+	.notif-wrapper[data-skin='retro'] .card-platinum .icon-placeholder {
+		border-color: #facc15;
+		color: #facc15;
 	}
 
 	.notif-wrapper[data-skin='retro'] .skin-kicker {
-		color: #00f0ff;
+		color: #38bdf8;
 		font-size: 10px;
+		font-weight: 700;
+		letter-spacing: 0.08em;
 	}
 
 	.notif-wrapper[data-skin='retro'] .skin-kicker-platinum {
-		color: #ffd700;
+		color: #facc15;
 	}
 
 	.notif-wrapper[data-skin='retro'] .name {
 		font-size: 13.5px;
-		color: #ffd700;
-		letter-spacing: 0.02em;
+		font-weight: 700;
+		letter-spacing: 0;
+		color: #f8fafc;
+	}
+
+	.notif-wrapper[data-skin='retro'] .card-platinum .name {
+		color: #fde047;
 	}
 
 	.notif-wrapper[data-skin='retro'] .desc {
 		font-size: 11px;
-		color: #e2e8f0;
+		color: #cbd5e1;
 	}
 
 	.notif-wrapper[data-skin='retro'] .meta {
 		font-size: 10.5px;
-		color: #00f0ff;
+		color: #94a3b8;
 	}
 
 	.retro-emblem {
 		flex-shrink: 0;
-		padding: 4px 7px;
-		border: 2px solid #00f0ff;
-		background: #14172b;
-		color: #ffd700;
-		font-size: 11.5px;
-		font-weight: 800;
+		padding: 4px 8px;
+		border: 2px solid rgba(56, 189, 248, 0.75);
+		background: #141826;
+		color: #e0f2fe;
+		font-size: 11px;
+		font-weight: 700;
 		font-variant-numeric: tabular-nums;
 		line-height: 1.2;
 	}
 
 	.retro-emblem-platinum {
-		border-color: #ffd700;
-		color: #00f0ff;
+		border-color: #facc15;
+		background: rgba(250, 204, 21, 0.12);
+		color: #fde047;
 	}
 
 	.notif-wrapper[data-skin='retro'] .progress-card {
 		border-radius: 0;
-		padding: 10px 12px;
+		padding: 10px 12px 11px;
+		gap: 9px;
 	}
 
 	.notif-wrapper[data-skin='retro'] .progress-icon,
 	.notif-wrapper[data-skin='retro'] .progress-icon-fallback {
 		border-radius: 0;
-		border: 2px solid #ffd700;
-		background: #151726;
-		color: #ffd700;
+		image-rendering: pixelated;
+		border: 2px solid rgba(255, 255, 255, 0.22);
+		background: #161926;
+		color: #38bdf8;
 	}
 
 	.notif-wrapper[data-skin='retro'] .progress-kicker {
-		color: #00f0ff;
+		color: #38bdf8;
+		font-weight: 700;
 	}
 
 	.notif-wrapper[data-skin='retro'] .progress-title {
 		font-size: 12.5px;
-		color: #ffd700;
+		font-weight: 700;
+		color: #f8fafc;
+	}
+
+	.notif-wrapper[data-skin='retro'] .progress-counter {
+		color: #cbd5e1;
 	}
 
 	.notif-wrapper[data-skin='retro'] .milestone-badge {
 		border-radius: 0;
-		background: #ffd700;
-		color: #0a0b12;
-		border: 1px solid #00f0ff;
+		background: #38bdf8;
+		color: #0b1020;
+		border: none;
+		padding: 2px 6px;
+		font-weight: 800;
 	}
 
 	.notif-wrapper[data-skin='retro'] .progress-track {
 		border-radius: 0;
-		height: 6px;
-		border: 1px solid #00f0ff;
-		background: #14172b;
+		height: 8px;
+		padding: 1px;
+		box-sizing: border-box;
+		border: 1px solid rgba(56, 189, 248, 0.55);
+		background: #141826;
 	}
 
 	.notif-wrapper[data-skin='retro'] .progress-bar {
 		border-radius: 0;
 		background: repeating-linear-gradient(
 			90deg,
-			#00f0ff 0px,
-			#00f0ff 8px,
-			#ffd700 8px,
-			#ffd700 12px
+			#38bdf8 0px,
+			#38bdf8 7px,
+			transparent 7px,
+			transparent 10px
 		);
 	}
 
 	/* =========================================================================
-	   Shared Right Counter Pill (PS5 / Xbox 360 / Steam Deck)
+	   Shared Right Counter Pill (Xbox 360 / Steam Deck)
 	   ========================================================================= */
 	.skin-counter {
 		flex-shrink: 0;
-		padding: 4px 9px;
+		padding: 4px 10px;
 		border-radius: var(--radius-pill, 999px);
 		font-size: 11px;
 		font-weight: 700;
 		line-height: 1.2;
 		font-variant-numeric: tabular-nums;
-		color: #e2e8f0;
-		background: rgba(255, 255, 255, 0.08);
+		color: #e5e7eb;
+		background: rgba(255, 255, 255, 0.07);
 		border: 1px solid rgba(255, 255, 255, 0.14);
 	}
 
 	.skin-counter-platinum {
 		color: #fef08a;
-		background: rgba(234, 179, 8, 0.18);
-		border-color: rgba(250, 204, 21, 0.45);
+		background: rgba(234, 179, 8, 0.14);
+		border-color: rgba(250, 204, 21, 0.38);
 	}
 
 	.notif-wrapper[data-skin='steamdeck'] .skin-counter {
-		border-radius: 3px;
+		border-radius: 6px;
+		padding: 4px 8px;
 		background: rgba(26, 159, 255, 0.14);
-		border-color: rgba(26, 159, 255, 0.35);
+		border-color: rgba(102, 192, 244, 0.3);
 		color: #bae6fd;
+	}
+
+	.notif-wrapper[data-skin='steamdeck'] .skin-counter-platinum {
+		color: #fef08a;
+		background: rgba(234, 179, 8, 0.14);
+		border-color: rgba(234, 179, 8, 0.38);
 	}
 
 	/* =========================================================================
@@ -1290,12 +1467,17 @@
 		}
 
 		.notif-wrapper[data-skin='accolade'] .card-platinum::before,
+		.ps5-trophy-platinum::after,
 		.progress-bar,
 		.slide-right,
 		.slide-left,
 		.slide-down,
 		.slide-up {
 			animation: none !important;
+		}
+
+		.ps5-trophy-platinum::after {
+			display: none;
 		}
 
 		.slide-right,
@@ -1316,6 +1498,18 @@
 
 		:global([data-theme='light']) .notif-wrapper[data-skin='accolade'] .card {
 			background: var(--bg-surface, #ffffff);
+		}
+
+		.notif-wrapper[data-skin='ps5'] .card {
+			background: #0e0f13;
+			backdrop-filter: none !important;
+			-webkit-backdrop-filter: none !important;
+		}
+
+		.notif-wrapper[data-skin='steamdeck'] .card {
+			background: #171a21;
+			backdrop-filter: none !important;
+			-webkit-backdrop-filter: none !important;
 		}
 	}
 </style>

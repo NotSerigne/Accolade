@@ -66,56 +66,95 @@
 		);
 	}
 
+	let nudgeCarouselScroll: ((delta: number) => void) | null = null;
+
 	function scrollCarouselByPage(dir: -1 | 1) {
 		const el = carouselEl;
 		if (!el) return;
-		const step = Math.max(
-			carouselCardWidth + CAROUSEL_GAP,
-			Math.floor(carouselVisibleCount * (carouselCardWidth + CAROUSEL_GAP) - CAROUSEL_GAP)
-		);
+		const step =
+			Math.max(1, Math.floor(carouselVisibleCount * 0.75)) * (carouselCardWidth + CAROUSEL_GAP);
 		const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
-		const next = Math.max(0, Math.min(maxScroll, el.scrollLeft + dir * step));
-		el.scrollTo({ left: next, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+		if (maxScroll <= 1) return;
+		if (nudgeCarouselScroll) {
+			nudgeCarouselScroll(dir * step);
+		} else {
+			el.scrollLeft = Math.max(0, Math.min(maxScroll, el.scrollLeft + dir * step));
+			updateCarouselScrollState(el);
+		}
 	}
 
 	$effect(() => {
 		const el = carouselEl;
 		if (!el) {
+			nudgeCarouselScroll = null;
 			canScrollCarousel = false;
 			canScrollLeft = false;
 			canScrollRight = false;
 			return;
 		}
 
+		let currentScrollLeft = el.scrollLeft;
 		let targetScrollLeft = el.scrollLeft;
 		let rafId: number | null = null;
+		let lastTs = 0;
 
 		const cancelRaf = () => {
 			if (rafId !== null) {
 				cancelAnimationFrame(rafId);
 				rafId = null;
 			}
+			lastTs = 0;
 		};
 
-		const animateScroll = () => {
-			const diff = targetScrollLeft - el.scrollLeft;
+		const animateScroll = (now: number) => {
+			const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+			if (targetScrollLeft > maxScroll) targetScrollLeft = maxScroll;
+			if (currentScrollLeft > maxScroll) currentScrollLeft = el.scrollLeft;
+
+			const dt = lastTs > 0 && now > lastTs ? Math.min(0.05, (now - lastTs) / 1000) : 1 / 60;
+			lastTs = now;
+
+			const diff = targetScrollLeft - currentScrollLeft;
 			if (Math.abs(diff) < 0.5) {
 				el.scrollLeft = targetScrollLeft;
-				rafId = null;
+				currentScrollLeft = targetScrollLeft;
+				cancelRaf();
 				updateCarouselScrollState(el);
 				return;
 			}
-			const prev = el.scrollLeft;
-			el.scrollLeft = prev + diff * 0.22;
-			if (Math.abs(el.scrollLeft - prev) < 0.05) {
-				el.scrollLeft = targetScrollLeft;
-				rafId = null;
-				updateCarouselScrollState(el);
-				return;
-			}
+
+			const alpha = 1 - Math.exp(-dt * 12);
+			currentScrollLeft += diff * alpha;
+			el.scrollLeft = currentScrollLeft;
 			updateCarouselScrollState(el);
 			rafId = requestAnimationFrame(animateScroll);
 		};
+
+		const nudgeScroll = (delta: number) => {
+			const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+			if (maxScroll <= 1) return;
+
+			if (rafId === null) {
+				currentScrollLeft = el.scrollLeft;
+				targetScrollLeft = el.scrollLeft;
+			}
+			targetScrollLeft = Math.max(0, Math.min(maxScroll, targetScrollLeft + delta));
+
+			if (prefersReducedMotion()) {
+				cancelRaf();
+				el.scrollLeft = targetScrollLeft;
+				currentScrollLeft = targetScrollLeft;
+				updateCarouselScrollState(el);
+				return;
+			}
+
+			if (rafId === null) {
+				lastTs = 0;
+				rafId = requestAnimationFrame(animateScroll);
+			}
+		};
+
+		nudgeCarouselScroll = nudgeScroll;
 
 		const handleWheel = (e: WheelEvent) => {
 			const maxScroll = el.scrollWidth - el.clientWidth;
@@ -130,24 +169,11 @@
 							? e.deltaY * el.clientWidth
 							: e.deltaY * 1.15;
 
-				if (rafId === null) {
-					targetScrollLeft = el.scrollLeft;
-				}
-				targetScrollLeft = Math.max(0, Math.min(maxScroll, targetScrollLeft + normalizedDelta));
-
-				if (prefersReducedMotion()) {
-					cancelRaf();
-					el.scrollLeft = targetScrollLeft;
-					updateCarouselScrollState(el);
-					return;
-				}
-
-				if (rafId === null) {
-					rafId = requestAnimationFrame(animateScroll);
-				}
+				nudgeScroll(normalizedDelta);
 			} else if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-				// Let native horizontal trackpad deltaX scroll cleanly without fighting any lerp
+				// Let native horizontal trackpad deltaX scroll cleanly without fighting any smoothing loop
 				cancelRaf();
+				currentScrollLeft = el.scrollLeft;
 				targetScrollLeft = el.scrollLeft;
 			}
 		};
@@ -155,6 +181,7 @@
 		const handleScroll = () => {
 			updateCarouselScrollState(el);
 			if (rafId === null) {
+				currentScrollLeft = el.scrollLeft;
 				targetScrollLeft = el.scrollLeft;
 			}
 		};
@@ -168,6 +195,9 @@
 
 		return () => {
 			cancelRaf();
+			if (nudgeCarouselScroll === nudgeScroll) {
+				nudgeCarouselScroll = null;
+			}
 			ro.disconnect();
 			el.removeEventListener('wheel', handleWheel);
 			el.removeEventListener('scroll', handleScroll);
@@ -486,24 +516,30 @@
 				</div>
 
 				<div
-					class="carousel-track"
-					bind:this={carouselEl}
-					style:--carousel-card-width="{carouselCardWidth}px"
+					class="carousel-viewport"
+					class:fade-left={canScrollLeft}
+					class:fade-right={canScrollRight}
 				>
-					{#each recentlyPlayedGames as game, idx (game.id)}
-						{@const stats = gameStatsMap.get(game.id)}
-						<CoverCard
-							{game}
-							pct={stats?.completionPct ?? 0}
-							isPlatinum={stats?.isPlatinum ?? false}
-							selected={featuredGame?.id === game.id}
-							showMeta={false}
-							size="carousel"
-							eager={idx < 6}
-							onclick={() => (featuredGameId = game.id)}
-							ondblclick={() => openGame(game.id)}
-						/>
-					{/each}
+					<div
+						class="carousel-track"
+						bind:this={carouselEl}
+						style:--carousel-card-width="{carouselCardWidth}px"
+					>
+						{#each recentlyPlayedGames as game, idx (game.id)}
+							{@const stats = gameStatsMap.get(game.id)}
+							<CoverCard
+								{game}
+								pct={stats?.completionPct ?? 0}
+								isPlatinum={stats?.isPlatinum ?? false}
+								selected={featuredGame?.id === game.id}
+								showMeta={false}
+								size="carousel"
+								eager={idx < 6}
+								onclick={() => (featuredGameId = game.id)}
+								ondblclick={() => openGame(game.id)}
+							/>
+						{/each}
+					</div>
 				</div>
 			</section>
 		{/if}
@@ -823,14 +859,45 @@
 		transform: translateX(2px);
 	}
 
+	.carousel-viewport {
+		margin: -10px -16px -28px;
+		min-width: 0;
+	}
+
+	.carousel-viewport.fade-left {
+		-webkit-mask-image: linear-gradient(to right, transparent 0, #000 28px, #000 100%);
+		mask-image: linear-gradient(to right, transparent 0, #000 28px, #000 100%);
+	}
+
+	.carousel-viewport.fade-right {
+		-webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 28px), transparent 100%);
+		mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 28px), transparent 100%);
+	}
+
+	.carousel-viewport.fade-left.fade-right {
+		-webkit-mask-image: linear-gradient(
+			to right,
+			transparent 0,
+			#000 28px,
+			#000 calc(100% - 28px),
+			transparent 100%
+		);
+		mask-image: linear-gradient(
+			to right,
+			transparent 0,
+			#000 28px,
+			#000 calc(100% - 28px),
+			transparent 100%
+		);
+	}
+
 	.carousel-track {
 		display: flex;
 		align-items: flex-start;
 		gap: 16px;
 		overflow-x: auto;
 		overflow-y: hidden;
-		padding: 14px 16px 32px;
-		margin: -10px -16px -24px;
+		padding: 14px 16px 36px;
 		scrollbar-width: none;
 		-ms-overflow-style: none;
 	}

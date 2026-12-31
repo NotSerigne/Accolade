@@ -163,6 +163,14 @@ export const es = {
 	'settings.searchPathsEmpty':
 		'No se han añadido rutas — solo se escanean las ubicaciones por defecto',
 	'settings.addFolder': 'Añadir carpeta',
+	'settings.defaultPathsTitle': 'Rutas analizadas por defecto',
+	'settings.defaultPathsDesc':
+		'Carpetas que Accolade ya supervisa automáticamente — no hace falta añadirlas arriba.',
+	'settings.defaultPathsDetected': 'Detectada',
+	'settings.defaultPathsToggleShow': 'Mostrar todo ({count})',
+	'settings.defaultPathsToggleHide': 'Ocultar carpetas ausentes',
+	'settings.pathAlreadyDefault': 'Esta carpeta ya se analiza por defecto.',
+	'settings.pathAlreadyAdded': 'Esta carpeta ya está en tu lista.',
 	'settings.profile': 'Para mostrar tu perfil y juegos en propiedad',
 	'settings.apiKeyNeeded': 'Necesario para obtener logros e información del perfil',
 	'settings.apiKeyOptional': 'Opcional — para iconos de juegos faltantes',

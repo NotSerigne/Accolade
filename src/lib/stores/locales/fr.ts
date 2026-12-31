@@ -173,6 +173,14 @@ export const fr = {
 	'settings.searchPathsEmpty':
 		'Aucun chemin ajouté — seuls les emplacements par défaut sont scannés',
 	'settings.addFolder': 'Ajouter un dossier',
+	'settings.defaultPathsTitle': 'Chemins analysés par défaut',
+	'settings.defaultPathsDesc':
+		'Dossiers déjà surveillés automatiquement par Accolade — inutile de les ajouter ci-dessus.',
+	'settings.defaultPathsDetected': 'Détecté',
+	'settings.defaultPathsToggleShow': 'Afficher tout ({count})',
+	'settings.defaultPathsToggleHide': 'Masquer les dossiers absents',
+	'settings.pathAlreadyDefault': 'Ce dossier est déjà analysé par défaut.',
+	'settings.pathAlreadyAdded': 'Ce dossier est déjà dans votre liste.',
 	'settings.profile':
 		'Pour afficher votre profil et vos jeux possédés (séparez par des virgules pour le partage familial)',
 	'settings.apiKeyNeeded': 'Nécessaire pour récupérer les succès et les infos profil',

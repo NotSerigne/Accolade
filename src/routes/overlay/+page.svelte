@@ -65,10 +65,25 @@
 	const NOTIF_WIDTH = 480;
 	const NOTIF_HEIGHT = 560;
 	const MARGIN = 24;
-	const DEFAULT_POSITION: WindowPosition = 'top-right';
-	const DEFAULT_SOUND = 'Steam.mp3';
-	const DEFAULT_VOLUME = 0.7;
+	const VALID_POSITIONS: readonly WindowPosition[] = [
+		'top-left',
+		'top-center',
+		'top-right',
+		'bottom-left',
+		'bottom-center',
+		'bottom-right'
+	];
+	const DEFAULT_POSITION: WindowPosition = DEFAULTS.windowPosition;
+	const DEFAULT_SOUND = DEFAULTS.notificationSound;
+	const DEFAULT_VOLUME = DEFAULTS.notificationVolume;
 	const DEFAULT_ACCENT = DEFAULTS.accentColor;
+
+	function normalizeWindowPosition(val: unknown): WindowPosition {
+		if (typeof val === 'string' && (VALID_POSITIONS as readonly string[]).includes(val)) {
+			return val as WindowPosition;
+		}
+		return DEFAULTS.windowPosition;
+	}
 
 	function isCustomAccent(color: string): boolean {
 		const normalized = color.trim().toLowerCase();
@@ -102,23 +117,43 @@
 		accentColor: string;
 		theme: 'dark' | 'light';
 	}> {
+		let values: Record<string, unknown>;
 		try {
 			const store = await getSettingsStore();
-			const values = Object.fromEntries(await store.entries<unknown>());
-			return {
-				windowPosition:
-					(values.windowPosition as WindowPosition | undefined | null) ?? DEFAULT_POSITION,
-				notifStyle: normalizeNotifStyle(values.notif_style),
-				notificationSound: (values.notificationSound as string | undefined | null) ?? DEFAULT_SOUND,
-				progressSound:
-					(values.progressSound as string | undefined | null) ?? DEFAULTS.progressSound,
-				platinumSound:
-					(values.platinumSound as string | undefined | null) ?? DEFAULTS.platinumSound,
-				notificationVolume:
-					(values.notificationVolume as number | undefined | null) ?? DEFAULT_VOLUME,
-				accentColor: (values.accentColor as string | undefined | null) || DEFAULT_ACCENT,
-				theme: resolveThemeValue(values.theme as string | undefined | null)
-			};
+			await store.reload().catch(() => {});
+			try {
+				values = Object.fromEntries(await store.entries<unknown>());
+			} catch {
+				const [
+					windowPosition,
+					notif_style,
+					notificationSound,
+					progressSound,
+					platinumSound,
+					notificationVolume,
+					accentColor,
+					theme
+				] = await Promise.all([
+					store.get<unknown>('windowPosition').catch(() => undefined),
+					store.get<unknown>('notif_style').catch(() => undefined),
+					store.get<unknown>('notificationSound').catch(() => undefined),
+					store.get<unknown>('progressSound').catch(() => undefined),
+					store.get<unknown>('platinumSound').catch(() => undefined),
+					store.get<unknown>('notificationVolume').catch(() => undefined),
+					store.get<unknown>('accentColor').catch(() => undefined),
+					store.get<unknown>('theme').catch(() => undefined)
+				]);
+				values = {
+					windowPosition,
+					notif_style,
+					notificationSound,
+					progressSound,
+					platinumSound,
+					notificationVolume,
+					accentColor,
+					theme
+				};
+			}
 		} catch {
 			settingsStorePromise = null;
 			return {
@@ -132,6 +167,32 @@
 				theme: resolveThemeValue('system')
 			};
 		}
+
+		return {
+			windowPosition: normalizeWindowPosition(values.windowPosition),
+			notifStyle: normalizeNotifStyle(values.notif_style),
+			notificationSound:
+				typeof values.notificationSound === 'string' && values.notificationSound.length > 0
+					? values.notificationSound
+					: DEFAULT_SOUND,
+			progressSound:
+				typeof values.progressSound === 'string' && values.progressSound.length > 0
+					? values.progressSound
+					: DEFAULTS.progressSound,
+			platinumSound:
+				typeof values.platinumSound === 'string' && values.platinumSound.length > 0
+					? values.platinumSound
+					: DEFAULTS.platinumSound,
+			notificationVolume:
+				typeof values.notificationVolume === 'number' && Number.isFinite(values.notificationVolume)
+					? Math.max(0, Math.min(1, values.notificationVolume))
+					: DEFAULT_VOLUME,
+			accentColor:
+				typeof values.accentColor === 'string' && values.accentColor.trim().length > 0
+					? values.accentColor
+					: DEFAULT_ACCENT,
+			theme: resolveThemeValue(typeof values.theme === 'string' ? values.theme : null)
+		};
 	}
 
 	function playNotificationSound(filename: string, volume: number): void {
@@ -145,9 +206,10 @@
 	}
 
 	async function positionOverlay(pos: WindowPosition): Promise<WindowPosition> {
+		const safePos = normalizeWindowPosition(pos);
 		const win = getCurrentWindow();
-		const monitor = await currentMonitor();
-		if (!monitor) return DEFAULT_POSITION;
+		const monitor = await currentMonitor().catch(() => null);
+		if (!monitor) return safePos;
 
 		const sw = monitor.size.width / monitor.scaleFactor;
 		const sh = monitor.size.height / monitor.scaleFactor;
@@ -160,7 +222,7 @@
 		let x: number;
 		let y: number;
 
-		switch (pos) {
+		switch (safePos) {
 			case 'top-left':
 				x = ox + MARGIN;
 				y = oy + MARGIN;
@@ -185,23 +247,24 @@
 				x = ox + sw - winW - MARGIN;
 				y = oy + sh - winH - MARGIN;
 				break;
-			default:
-				x = ox + sw - winW - MARGIN;
-				y = oy + MARGIN;
 		}
 
-		x = Math.max(ox, Math.min(x, ox + sw - winW));
-		y = Math.max(oy, Math.min(y, oy + sh - winH));
+		x = Math.max(ox, Math.min(x, ox + Math.max(0, sw - winW)));
+		y = Math.max(oy, Math.min(y, oy + Math.max(0, sh - winH)));
 
-		await win.setPosition(new LogicalPosition(Math.round(x), Math.round(y)));
+		try {
+			await win.setPosition(new LogicalPosition(Math.round(x), Math.round(y)));
+		} catch (e) {
+			console.error('Failed to position overlay window:', e);
+		}
 		// Re-assert HWND_TOPMOST after moving so fullscreen games don't cover the overlay
 		await invoke('raise_overlay').catch(() => {});
-		return pos;
+		return safePos;
 	}
 
 	let achievement = $state<Achievement | null>(null);
 	let visible = $state(false);
-	let position = $state<WindowPosition>('top-right');
+	let position = $state<WindowPosition>(DEFAULT_POSITION);
 	let notifStyle = $state<NotifStyle>(DEFAULTS.notif_style);
 	let accentColor = $state(DEFAULT_ACCENT);
 	let overlayTheme = $state<'dark' | 'light'>('dark');
@@ -212,8 +275,29 @@
 
 	$effect(() => {
 		if (typeof document === 'undefined') return;
-		document.documentElement.setAttribute('data-theme', overlayTheme);
-		document.documentElement.style.colorScheme = overlayTheme;
+		const root = document.documentElement;
+		root.setAttribute('data-theme', overlayTheme);
+		root.style.colorScheme = overlayTheme;
+		if (!calibratedAccent) {
+			root.style.removeProperty('--accent-default');
+			root.style.removeProperty('--accent');
+			root.style.removeProperty('--accent-text');
+			root.style.removeProperty('--active-bg');
+			root.style.removeProperty('--active-text');
+			root.style.removeProperty('--accent-soft');
+			root.style.removeProperty('--accent-border');
+			root.style.removeProperty('--accent-glow');
+			return;
+		}
+		const { accent, text } = calibratedAccent;
+		root.style.setProperty('--accent-default', accent);
+		root.style.setProperty('--accent', accent);
+		root.style.setProperty('--accent-text', text);
+		root.style.setProperty('--active-bg', accent);
+		root.style.setProperty('--active-text', text);
+		root.style.setProperty('--accent-soft', `color-mix(in srgb, ${accent} 15%, transparent)`);
+		root.style.setProperty('--accent-border', `color-mix(in srgb, ${accent} 42%, transparent)`);
+		root.style.setProperty('--accent-glow', `color-mix(in srgb, ${accent} 26%, transparent)`);
 	});
 
 	let hudVisible = $state(false);
@@ -392,19 +476,6 @@
 	class:align-right={Boolean(visible && achievement && position.endsWith('-right'))}
 	class:align-center={Boolean(visible && achievement && position.endsWith('-center'))}
 	data-theme={overlayTheme}
-	style:--accent={calibratedAccent?.accent}
-	style:--accent-text={calibratedAccent?.text}
-	style:--active-bg={calibratedAccent?.accent}
-	style:--active-text={calibratedAccent?.text}
-	style:--accent-soft={calibratedAccent
-		? `color-mix(in srgb, ${calibratedAccent.accent} 15%, transparent)`
-		: undefined}
-	style:--accent-border={calibratedAccent
-		? `color-mix(in srgb, ${calibratedAccent.accent} 42%, transparent)`
-		: undefined}
-	style:--accent-glow={calibratedAccent
-		? `color-mix(in srgb, ${calibratedAccent.accent} 26%, transparent)`
-		: undefined}
 >
 	{#if visible && achievement}
 		<AchievementNotif {achievement} {visible} {position} {notifStyle} />

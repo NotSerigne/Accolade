@@ -145,11 +145,6 @@
 		transition: transform 0.22s var(--ease-out);
 	}
 
-	.cover-card:not(.is-carousel) {
-		content-visibility: auto;
-		contain-intrinsic-size: 150px 260px;
-	}
-
 	.cover-card.is-carousel {
 		width: var(--carousel-card-width, 144px);
 		flex-shrink: 0;
@@ -164,37 +159,56 @@
 		background: var(--bg-surface);
 		box-shadow: 0 0 0 1px var(--border-subtle);
 		transition:
-			transform var(--dur-med) var(--ease-out),
-			box-shadow var(--dur-med) var(--ease-out);
+			transform 220ms var(--ease-spring),
+			box-shadow 200ms var(--ease-out);
+	}
+
+	.cover-frame::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		border-radius: inherit;
+		pointer-events: none;
+		z-index: 3;
+		box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+		opacity: 0;
+		transition: opacity var(--dur-med) var(--ease-out);
+	}
+
+	:global([data-theme='light']) .cover-frame::after {
+		box-shadow: inset 0 0 0 1px rgba(24, 24, 27, 0.12);
 	}
 
 	.cover-card:focus-visible {
 		outline: none;
 	}
 
+	.cover-card:hover .cover-frame::after,
+	.cover-card:focus-visible .cover-frame::after,
+	.cover-card.is-selected .cover-frame::after {
+		opacity: 1;
+	}
+
 	.cover-card:hover .cover-frame,
 	.cover-card:focus-visible .cover-frame {
 		transform: translateY(-4px);
 		box-shadow:
-			0 0 0 1px var(--border-hover),
-			var(--shadow-cover);
-	}
-
-	.cover-card:focus-visible:not(.is-selected) .cover-frame {
-		box-shadow:
-			0 0 0 2px var(--accent-border),
+			0 0 0 1.5px var(--accent-border),
+			0 0 0 4px var(--accent-soft),
 			var(--shadow-cover);
 	}
 
 	.cover-card.is-selected .cover-frame {
 		box-shadow:
 			0 0 0 2px var(--accent),
+			0 0 0 5px var(--accent-soft),
 			var(--shadow-cover);
 	}
 
 	.cover-card.is-selected.is-completed .cover-frame {
 		box-shadow:
 			0 0 0 2px var(--gold),
+			0 0 0 5px color-mix(in srgb, var(--gold) 22%, transparent),
 			var(--shadow-cover);
 	}
 
@@ -393,6 +407,7 @@
 	@media (prefers-reduced-motion: reduce) {
 		.cover-card,
 		.cover-frame,
+		.cover-frame::after,
 		.cover-frame img,
 		.cover-progress-fill {
 			transition: none;

@@ -164,6 +164,14 @@ export const it = {
 	'settings.searchPathsEmpty':
 		'Nessun percorso aggiunto — vengono scansionate solo le posizioni predefinite',
 	'settings.addFolder': 'Aggiungi cartella',
+	'settings.defaultPathsTitle': 'Percorsi scansionati per impostazione predefinita',
+	'settings.defaultPathsDesc':
+		'Cartelle già monitorate automaticamente da Accolade — non serve aggiungerle sopra.',
+	'settings.defaultPathsDetected': 'Rilevata',
+	'settings.defaultPathsToggleShow': 'Mostra tutto ({count})',
+	'settings.defaultPathsToggleHide': 'Nascondi cartelle mancanti',
+	'settings.pathAlreadyDefault': 'Questa cartella è già scansionata per impostazione predefinita.',
+	'settings.pathAlreadyAdded': 'Questa cartella è già nel tuo elenco.',
 	'settings.profile': 'Per visualizzare il tuo profilo e i giochi posseduti',
 	'settings.apiKeyNeeded': 'Necessario per recuperare gli obiettivi e le info del profilo',
 	'settings.apiKeyOptional': 'Opzionale — per le icone dei giochi mancanti',

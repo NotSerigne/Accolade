@@ -32,6 +32,74 @@ pub fn test_progress_notif(app_handle: tauri::AppHandle) {
     crate::watcher::emit_test_progress_notification(&app_handle);
 }
 
+#[derive(serde::Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct DefaultSearchPath {
+    pub emulator: String,
+    pub path: String,
+    pub exists: bool,
+}
+
+fn format_emulator_label(emulator: &Emulator) -> &'static str {
+    match emulator {
+        Emulator::Goldberg => "Goldberg",
+        Emulator::Empress => "Empress",
+        Emulator::OnlineFix => "OnlineFix",
+        Emulator::Rune => "RUNE",
+        Emulator::Codex => "CODEX",
+        Emulator::Tenoke => "TENOKE",
+        Emulator::Flt => "FLT",
+        Emulator::Ali213 => "ALI213",
+        Emulator::SmartSteamEmu => "SmartSteamEmu",
+        Emulator::CreamApi => "CreamAPI",
+        Emulator::Steam => "Steam",
+    }
+}
+
+fn normalize_search_path_key(raw: &str) -> String {
+    let unified = raw.trim().replace('\\', "/");
+    let stripped = unified.trim_end_matches('/');
+    if stripped.is_empty() && !unified.is_empty() {
+        "/".to_string()
+    } else {
+        stripped.to_lowercase()
+    }
+}
+
+#[tauri::command]
+pub fn get_default_search_paths() -> Vec<DefaultSearchPath> {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut results: Vec<DefaultSearchPath> = Vec::new();
+
+    for parser in crate::emulators::default_parsers() {
+        let emulator = format_emulator_label(&parser.emulator()).to_string();
+        for loc in parser.known_locations() {
+            let raw = loc.to_string_lossy();
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let key = normalize_search_path_key(trimmed);
+            if !seen.insert(key) {
+                continue;
+            }
+            results.push(DefaultSearchPath {
+                emulator: emulator.clone(),
+                path: trimmed.to_string(),
+                exists: loc.is_dir(),
+            });
+        }
+    }
+
+    results.sort_by(|a, b| {
+        b.exists
+            .cmp(&a.exists)
+            .then_with(|| a.emulator.to_lowercase().cmp(&b.emulator.to_lowercase()))
+            .then_with(|| a.path.to_lowercase().cmp(&b.path.to_lowercase()))
+    });
+
+    results
+}
+
 pub(crate) fn apply_manual_overrides_to_list(
     game_id: &str,
     achievements: &mut [Achievement],

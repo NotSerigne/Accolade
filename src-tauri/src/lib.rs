@@ -1387,6 +1387,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::test_achievement_notif,
             commands::test_progress_notif,
+            commands::get_default_search_paths,
             commands::get_achievements,
             commands::get_achievements_by_id,
             commands::get_all_games,

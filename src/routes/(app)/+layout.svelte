@@ -2,7 +2,7 @@
 	// src/routes/(app)/+layout.svelte
 	import './layout.css';
 	import TopBar from '$lib/components/TopBar.svelte';
-	import { applyTheme, loadSettings, readThemeCache, settings } from '$lib/stores/settings.js';
+	import { applyTheme, loadSettings, settings } from '$lib/stores/settings.js';
 	import { commandPaletteOpen, settingsOpen, watcherActive } from '$lib/stores/ui.js';
 	import {
 		loadGames,
@@ -195,18 +195,10 @@
 		}, 5000);
 
 		void (async () => {
-			const cachedBoot = readThemeCache();
-			const cachedLooksConfigured = Boolean(cachedBoot?.setupCompleted && cachedBoot?.hasApiKeys);
-
 			// Kick off independent IPC reads in parallel from t=0ms
 			const gamesPromise = loadGames();
 			const settingsPromise = loadSettings();
 			const launchedMinPromise = invoke<boolean>('is_launched_minimized').catch(() => false);
-			let userStarted = false;
-			if (cachedLooksConfigured && !isSetupRoute) {
-				userStarted = true;
-				void refreshSteamUser();
-			}
 
 			await settingsPromise;
 			if (destroyed) return;
@@ -231,11 +223,9 @@
 				return;
 			}
 
-			scheduleIdleWarmup();
+			void refreshSteamUser();
 
-			if (!userStarted) {
-				void refreshSteamUser();
-			}
+			scheduleIdleWarmup();
 
 			await gamesPromise;
 			if (destroyed) return;

@@ -125,8 +125,14 @@
 			const { Store } = await import('@tauri-apps/plugin-store');
 			const store = await Store.load('settings.json');
 			await store.set('windowPosition', draft.windowPosition);
+			await store.set('notif_style', draft.notif_style);
 			await store.set('notificationSound', draft.notificationSound);
+			await store.set('accentColor', draft.accentColor);
+			await store.set('theme', draft.theme);
 			await store.save();
+
+			const { emit } = await import('@tauri-apps/api/event');
+			await emit('settings-updated').catch(() => {});
 
 			const { invoke } = await import('@tauri-apps/api/core');
 			await invoke('test_achievement_notif');
@@ -357,7 +363,7 @@
 									draft.accentColor.toLowerCase() === '#18181b'
 								: draft.accentColor.toLowerCase() === preset.toLowerCase()}
 							style="background: {isMonochrome
-								? 'linear-gradient(135deg, #ffffff 50%, #18181b 50%)'
+								? 'linear-gradient(135deg, #ffffff 49.5%, #18181b 50.5%)'
 								: preset};"
 							onclick={() => (draft.accentColor = preset)}
 							aria-label={preset === '#ffffff'
@@ -662,6 +668,8 @@
 		gap: 10px;
 		align-items: center;
 		flex-wrap: wrap;
+		padding: 5px 4px;
+		margin: -5px -4px;
 	}
 
 	.icon-btn {
@@ -764,22 +772,18 @@
 		width: 26px;
 		height: 26px;
 		border-radius: 50%;
-		border: 1.5px solid transparent;
-		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 16%, transparent);
+		border: none;
+		padding: 0;
+		box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.36);
 		cursor: pointer;
 		flex-shrink: 0;
 		transition:
 			transform var(--dur-fast) var(--ease-spring),
-			border-color var(--dur-fast) var(--ease-out),
 			box-shadow var(--dur-fast) var(--ease-out);
 	}
 
 	.swatch.is-monochrome {
-		border-color: color-mix(in srgb, var(--text-primary) 26%, transparent);
-	}
-
-	:global([data-theme='light']) .swatch.is-monochrome {
-		border-color: rgba(24, 24, 27, 0.34);
+		box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.45);
 	}
 
 	.swatch:hover {
@@ -787,12 +791,11 @@
 	}
 
 	.swatch.active {
-		border-color: var(--bg-surface);
 		box-shadow:
-			inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 16%, transparent),
+			inset 0 0 0 1px rgba(128, 128, 128, 0.36),
 			0 0 0 2px var(--bg-surface),
-			0 0 0 4px var(--text-primary);
-		transform: scale(1.06);
+			0 0 0 3.5px var(--text-primary);
+		transform: scale(1.04);
 	}
 
 	.custom-color-wrap {

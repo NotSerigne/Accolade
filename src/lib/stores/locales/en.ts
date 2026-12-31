@@ -162,6 +162,14 @@ export const en = {
 	'settings.searchPathsDesc': 'Additional folders where Accolade searches for achievement files',
 	'settings.searchPathsEmpty': 'No paths added — only default locations are scanned',
 	'settings.addFolder': 'Add folder',
+	'settings.defaultPathsTitle': 'Default scanned paths',
+	'settings.defaultPathsDesc':
+		'Folders already scanned automatically by Accolade — no need to add them above.',
+	'settings.defaultPathsDetected': 'Detected',
+	'settings.defaultPathsToggleShow': 'Show all ({count})',
+	'settings.defaultPathsToggleHide': 'Hide missing folders',
+	'settings.pathAlreadyDefault': 'This folder is already scanned by default.',
+	'settings.pathAlreadyAdded': 'This folder is already in your list.',
 	'settings.profile':
 		'To display your profile and owned games (separate with commas for Family Sharing)',
 	'settings.apiKeyNeeded': 'Required to retrieve achievements and profile info',

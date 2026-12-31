@@ -1671,7 +1671,8 @@
 		grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
 		gap: 22px 18px;
 		align-items: start;
-		padding: 4px 0 12px;
+		padding: 8px 6px 20px;
+		margin: -4px -6px 0;
 	}
 
 	@keyframes drawerIn {
@@ -1961,7 +1962,8 @@
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
-		padding: 2px 0 12px;
+		padding: 4px 6px 16px;
+		margin: -2px -6px 0;
 	}
 
 	.list-row {
@@ -1977,8 +1979,6 @@
 		color: inherit;
 		text-align: left;
 		cursor: pointer;
-		content-visibility: auto;
-		contain-intrinsic-size: 0 72px;
 		transition:
 			background var(--dur-fast) var(--ease-out),
 			border-color var(--dur-fast) var(--ease-out),
