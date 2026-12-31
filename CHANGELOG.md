@@ -3,6 +3,29 @@
 All notable changes to Accolade are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [1.6.0] - 2026-12-31
+
+### Added
+- **Custom frameless window chrome**: dedicated top bar with native window controls (minimize, maximize/restore, close, drag region).
+- **Unified Progression hub**: consolidated Overview, Activity, Journal, Objectives, and Compare tabs into a cohesive Progression view.
+- **Custom artwork modal** (`ArtworkModal`): manage custom game artwork directly from the app.
+- **Update reminder pill**: non-intrusive topbar pill shown when an update notice is dismissed.
+- **Default scanned paths in Settings**: displays automatically scanned emulator folders with detection badges.
+
+### Changed
+- **Complete monochrome UI redesign**: unified minimalist design system (`tokens.css`) across Home, Library, Game page, Settings, Setup, Screenshots, HUD tracker, achievement notifications, and the auto-update notice/card.
+- **Visual & UX polish**: refined console notification skins, Home carousel, animations, dynamic accent color calibration, cover progress indicators, and rarity glow effects.
+
+### Performance
+- **Startup & navigation optimizations**: reduced startup time (<500ms) and page navigation latency (<100ms) via layered frontend data caching (`dataCache`), split per-language locale modules (`en`, `fr`, `de`, `es`, `it`), and memoized progression metrics.
+- **Rust backend optimizations**: streamlined commands, file watcher, HowLongToBeat sync, screenshots, replay buffer, and Discord RPC paths.
+
+### Fixed
+- **Steam avatar XP ring**: restored XP progression ring rendering on the Steam avatar.
+- **Cover art clipping**: resolved clipping issues on game covers across views.
+- **Overlay positioning & accent sync**: fixed overlay window positioning and synchronized accent colors across windows.
+- **Duplicate search path detection**: prevents re-adding folders already covered by default scanned paths.
+
 ## [1.1.1] - Unreleased
 
 ### Fixed
