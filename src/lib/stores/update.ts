@@ -1,7 +1,6 @@
 // src/lib/stores/update.ts
 import { writable } from 'svelte/store';
-import { check, type Update } from '@tauri-apps/plugin-updater';
-import { relaunch } from '@tauri-apps/plugin-process';
+import type { Update } from '@tauri-apps/plugin-updater';
 
 export type UpdateStatus =
 	| 'idle'
@@ -34,16 +33,18 @@ export const updateState = writable<UpdateState>(initialState);
 
 let pendingUpdate: Update | null = null;
 let checkInFlight: Promise<void> | null = null;
+let installInFlight = false;
 
 export async function checkForUpdates(silent = true): Promise<void> {
 	if (checkInFlight) return checkInFlight;
 
 	checkInFlight = (async () => {
 		if (!silent) {
-			updateState.update((s) => ({ ...s, status: 'checking', error: null }));
+			updateState.update((s) => ({ ...s, status: 'checking', error: null, dismissed: false }));
 		}
 
 		try {
+			const { check } = await import('@tauri-apps/plugin-updater');
 			const update = await check();
 
 			if (update) {
@@ -57,7 +58,15 @@ export async function checkForUpdates(silent = true): Promise<void> {
 					dismissed: false
 				});
 			} else if (!silent) {
-				updateState.update((s) => ({ ...s, status: 'up-to-date' }));
+				pendingUpdate = null;
+				updateState.set({
+					status: 'up-to-date',
+					version: null,
+					notes: null,
+					progress: null,
+					error: null,
+					dismissed: false
+				});
 			} else {
 				updateState.update((s) => ({ ...s, status: 'idle' }));
 			}
@@ -72,7 +81,8 @@ export async function checkForUpdates(silent = true): Promise<void> {
 				updateState.update((s) => ({
 					...s,
 					status: 'error',
-					error: err instanceof Error ? err.message : String(err)
+					error: err instanceof Error ? err.message : String(err),
+					dismissed: false
 				}));
 			}
 		} finally {
@@ -84,9 +94,16 @@ export async function checkForUpdates(silent = true): Promise<void> {
 }
 
 export async function installUpdate(): Promise<void> {
-	if (!pendingUpdate) return;
+	if (!pendingUpdate || installInFlight) return;
+	installInFlight = true;
 
-	updateState.update((s) => ({ ...s, status: 'downloading', progress: 0, error: null }));
+	updateState.update((s) => ({
+		...s,
+		status: 'downloading',
+		progress: null,
+		error: null,
+		dismissed: false
+	}));
 
 	let totalBytes = 0;
 	let downloadedBytes = 0;
@@ -97,6 +114,9 @@ export async function installUpdate(): Promise<void> {
 				case 'Started':
 					totalBytes = event.data.contentLength ?? 0;
 					downloadedBytes = 0;
+					if (totalBytes > 0) {
+						updateState.update((s) => ({ ...s, progress: 0 }));
+					}
 					break;
 				case 'Progress':
 					downloadedBytes += event.data.chunkLength;
@@ -111,18 +131,33 @@ export async function installUpdate(): Promise<void> {
 			}
 		});
 
-		updateState.update((s) => ({ ...s, status: 'ready' }));
+		updateState.update((s) => ({ ...s, status: 'ready', progress: 100 }));
+		const { relaunch } = await import('@tauri-apps/plugin-process');
 		await relaunch();
 	} catch (err) {
 		console.error('[update] install failed:', err);
 		updateState.update((s) => ({
 			...s,
 			status: 'error',
-			error: err instanceof Error ? err.message : String(err)
+			error: err instanceof Error ? err.message : String(err),
+			dismissed: false
 		}));
+	} finally {
+		installInFlight = false;
 	}
 }
 
 export function dismissUpdate(): void {
 	updateState.update((s) => ({ ...s, dismissed: true }));
+}
+
+export function reopenUpdateNotice(): void {
+	updateState.update((s) => ({ ...s, dismissed: false }));
+}
+
+export async function retryUpdate(): Promise<void> {
+	if (pendingUpdate) {
+		return installUpdate();
+	}
+	return checkForUpdates(false);
 }

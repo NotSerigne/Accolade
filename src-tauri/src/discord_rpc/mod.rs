@@ -140,12 +140,12 @@ fn is_enabled(app: &tauri::AppHandle) -> bool {
         .unwrap_or(true)
 }
 
-fn build_presence(running: &RunningGame, games: &[Game], language: &str) -> PresenceData {
+fn extract_game_stats(running: &RunningGame, games: &[Game]) -> (u32, u32, String) {
     let matched = games.iter().find(|g| {
         running.game_id.as_ref().is_some_and(|id| &g.id == id) || g.steam_id == Some(running.app_id)
     });
 
-    let (unlocked, total, icon_url) = match matched {
+    match matched {
         Some(g) => {
             let unlocked = g
                 .achievements
@@ -175,8 +175,14 @@ fn build_presence(running: &RunningGame, games: &[Game], language: &str) -> Pres
                 running.app_id
             ),
         ),
-    };
+    }
+}
 
+fn build_presence(
+    running: &RunningGame,
+    (unlocked, total, icon_url): (u32, u32, String),
+    language: &str,
+) -> PresenceData {
     let state_line = if total > 0 {
         let pct = ((unlocked as f64 / total as f64) * 100.0).round() as u32;
         match language {
@@ -220,16 +226,9 @@ pub fn start(app_handle: tauri::AppHandle) {
                 continue;
             }
 
-            let (running, games, language) = {
+            let running = {
                 let state = app_handle.state::<AppState>();
-                let running = state.running_game.lock().ok().and_then(|g| g.clone());
-                let games = state.games.lock().map(|g| g.clone()).unwrap_or_default();
-                let language = state
-                    .language
-                    .lock()
-                    .map(|l| l.clone())
-                    .unwrap_or_else(|_| "fr".to_string());
-                (running, games, language)
+                state.running_game.lock().ok().and_then(|g| g.clone())
             };
 
             let Some(running) = running else {
@@ -244,7 +243,22 @@ pub fn start(app_handle: tauri::AppHandle) {
                 continue;
             };
 
-            let desired = build_presence(&running, &games, &language);
+            let (stats, language) = {
+                let state = app_handle.state::<AppState>();
+                let stats = state
+                    .games
+                    .lock()
+                    .map(|games| extract_game_stats(&running, &games))
+                    .unwrap_or_else(|_| extract_game_stats(&running, &[]));
+                let language = state
+                    .language
+                    .lock()
+                    .map(|l| l.clone())
+                    .unwrap_or_else(|_| "fr".to_string());
+                (stats, language)
+            };
+
+            let desired = build_presence(&running, stats, &language);
             if last_sent.as_ref() == Some(&desired) && client.is_some() {
                 continue;
             }

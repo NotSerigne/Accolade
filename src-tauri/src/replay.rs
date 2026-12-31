@@ -54,20 +54,38 @@ fn clear_buffer() {
     }
 }
 
+static REPLAY_ENABLED_CACHE: OnceLock<
+    Mutex<Option<(std::path::PathBuf, Option<SystemTime>, bool)>>,
+> = OnceLock::new();
+
 pub fn is_replay_enabled<R: Runtime>(app: &AppHandle<R>) -> bool {
     let Ok(app_dir) = app.path().app_data_dir() else {
         return false;
     };
     let settings_path = app_dir.join("settings.json");
-    let Ok(raw) = std::fs::read_to_string(settings_path) else {
-        return false;
-    };
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(&raw) else {
-        return false;
-    };
-    json.get("replayBuffer")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
+    let mtime = std::fs::metadata(&settings_path)
+        .ok()
+        .and_then(|m| m.modified().ok());
+
+    let cache = REPLAY_ENABLED_CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cache.lock() {
+        if let Some((cached_path, cached_mtime, cached_val)) = guard.as_ref() {
+            if cached_path == &settings_path && *cached_mtime == mtime {
+                return *cached_val;
+            }
+        }
+    }
+
+    let enabled = std::fs::read_to_string(&settings_path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|json| json.get("replayBuffer").and_then(|v| v.as_bool()))
+        .unwrap_or(false);
+
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some((settings_path, mtime, enabled));
+    }
+    enabled
 }
 
 struct ReplayCapture {
@@ -147,6 +165,7 @@ fn start_session(info: DisplayColorInfo) -> Result<ReplaySession, String> {
 
 pub fn start(app_handle: AppHandle) {
     std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(2));
         let mut session: Option<(ReplaySession, DisplayColorInfo)> = None;
         loop {
             let enabled = is_replay_enabled(&app_handle);
@@ -303,6 +322,7 @@ fn encode_gif<R: Runtime>(
     }
 
     std::fs::rename(&tmp_path, &out_path).map_err(|e| e.to_string())?;
+    crate::screenshots::invalidate_cache();
     let _ = app_handle.emit("screenshot-taken", filename.clone());
     Ok(Some(filename))
 }

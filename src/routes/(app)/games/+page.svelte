@@ -1,75 +1,130 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	// src/routes/(app)/games/+page.svelte
+	import { onMount, untrack, type Component } from 'svelte';
 	import { get } from 'svelte/store';
-	import { invoke } from '@tauri-apps/api/core';
-	import {
-		games,
-		loadGames,
-		getGameIconUrl,
-		getGameCompletionPct,
-		computeGameProgress,
-		computeRemainingCompletionistHours,
-		formatRemainingTimeHours,
-		type Game,
-		type HltbData
-	} from '$lib/stores/Games.js';
-	import { applyGameTheme, selectedGameId, toggleGameFavorite } from '$lib/stores/selectedGame.js';
-	import { settings } from '$lib/stores/settings.js';
-	import { i18n } from '$lib/stores/i18n.js';
-	import { gameFilters } from '$lib/stores/uiPreferences.js';
+	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+	import { invoke } from '@tauri-apps/api/core';
+	import HeroBanner from '$lib/components/HeroBanner.svelte';
+	import CoverCard from '$lib/components/CoverCard.svelte';
+	import FilterPills, { type FilterPillItem } from '$lib/components/FilterPills.svelte';
+	import {
+		games,
+		librarySummary,
+		loadGames,
+		computeRemainingCompletionistHours,
+		formatPlaytime,
+		formatRemainingTimeHours,
+		type Game
+	} from '$lib/stores/Games.js';
+	import {
+		ensureHltbCache,
+		fetchHltbForGame,
+		hltbCache,
+		prefetchHltbBatch
+	} from '$lib/stores/dataCache.js';
+	import {
+		customArtwork,
+		getGameCoverCandidates,
+		getGameHeroCandidates,
+		getGamePlatformLabel,
+		isArtworkUrlFailed,
+		markArtworkUrlFailed
+	} from '$lib/stores/customArtwork.js';
+	import { formatMediumDate } from '$lib/utils/dateFormat.js';
+	import { selectedGameId, toggleGameFavorite } from '$lib/stores/selectedGame.js';
+	import { runningGame } from '$lib/stores/runningGame.js';
+	import { settingsOpen } from '$lib/stores/ui.js';
+	import { i18n } from '$lib/stores/i18n.js';
+	import {
+		gameFilters,
+		UNCATEGORIZED_COLLECTION,
+		type LibraryFilterTab
+	} from '$lib/stores/uiPreferences.js';
 
-	let hltbMap = $state<Record<string, HltbData>>({});
+	type SortKey = 'date' | 'completion' | 'remaining_time' | 'name';
+
+	const GRID_BATCH_SIZE = 48;
+	const LIST_BATCH_SIZE = 60;
+
+	let previewGameId = $state<string | null>(get(selectedGameId));
+	let expandedGameId = $state<string | null>(null);
+	let gridEl = $state<HTMLDivElement | null>(null);
+	let inlinePreviewEl = $state<HTMLDivElement | null>(null);
+	let gridCols = $state(1);
+	let artworkModalOpen = $state(false);
+	let ArtworkModalComp = $state<Component<{ game: Game; onclose: () => void }> | null>(null);
+	let artworkModalLoading = false;
+	let autoGrouping = $state(false);
+	let failedUrlVersion = $state(0);
+	let visibleLimit = $state(GRID_BATCH_SIZE);
+
+	function isTauriRuntime(): boolean {
+		return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+	}
+
+	$effect(() => {
+		if (artworkModalOpen && !ArtworkModalComp && !artworkModalLoading) {
+			artworkModalLoading = true;
+			void import('$lib/components/ArtworkModal.svelte')
+				.then((mod) => {
+					ArtworkModalComp = mod.default;
+				})
+				.catch((e) => {
+					console.error('Failed to load ArtworkModal:', e);
+				})
+				.finally(() => {
+					artworkModalLoading = false;
+				});
+		}
+	});
+
+	function observeLoadMore(node: HTMLElement) {
+		if (typeof IntersectionObserver === 'undefined') return;
+		const observer = new IntersectionObserver(
+			(entries) => {
+				if (entries.some((entry) => entry.isIntersecting)) {
+					visibleLimit += activeDisplayMode === 'grid' ? GRID_BATCH_SIZE : LIST_BATCH_SIZE;
+				}
+			},
+			{ rootMargin: '500px 0px' }
+		);
+		observer.observe(node);
+		return {
+			destroy() {
+				observer.disconnect();
+			}
+		};
+	}
 
 	onMount(() => {
+		if (!isTauriRuntime()) return;
 		let cancelled = false;
 
-		void (async () => {
-			let initialMap: Record<string, HltbData> = {};
-			try {
-				const cached = await invoke<Record<string, HltbData>>('get_cached_hltb_data');
-				if (cancelled) return;
-				if (cached && typeof cached === 'object') {
-					initialMap = cached;
-					hltbMap = cached;
-				}
-			} catch {
-				// Ignore cache load failure and still allow page to render
-			}
-
+		void ensureHltbCache().then((cached) => {
+			if (cancelled) return;
+			const statsMap = get(librarySummary).statsById;
 			const missingCandidates = get(games)
 				.map((g) => {
-					const progress = computeGameProgress(g.achievements ?? [], g.achievement_groups);
+					const st = statsMap.get(g.id);
 					return {
-						game: g,
-						totalCount: progress.totalBase,
-						isPlatinum: progress.isPlatinum,
-						progression: progress.platinumPct
+						id: g.id,
+						name: g.name,
+						totalBase: st?.totalBase ?? 0,
+						isPlatinum: st?.isPlatinum ?? false,
+						progression: st?.progress.platinumPct ?? 0
 					};
 				})
-				.filter((item) => item.totalCount > 0 && !item.isPlatinum && !initialMap[item.game.id])
+				.filter((item) => item.totalBase > 0 && !item.isPlatinum && !cached[item.id])
 				.sort((a, b) => b.progression - a.progression)
-				.slice(0, 25);
+				.slice(0, 6)
+				.map(({ id, name }) => ({ id, name }));
 
-			for (const item of missingCandidates) {
-				if (cancelled) return;
-				try {
-					const fetched = await invoke<HltbData>('get_hltb_data', {
-						gameId: item.game.id,
-						gameName: item.game.name,
-						forceRefresh: false
-					});
-					if (cancelled) return;
-					if (fetched) {
-						hltbMap = { ...hltbMap, [item.game.id]: fetched };
-					}
-				} catch {
-					// Skip individual HLTB lookup errors cleanly
-				}
+			if (missingCandidates.length > 0) {
+				prefetchHltbBatch(missingCandidates, 6);
 			}
-		})();
+		});
 
 		return () => {
 			cancelled = true;
@@ -77,153 +132,243 @@
 	});
 
 	async function autoGroup() {
+		if (autoGrouping || !isTauriRuntime()) return;
+		autoGrouping = true;
 		try {
 			await invoke('auto_group_games');
 			await loadGames();
 		} catch (e) {
 			console.error('Auto group failed:', e);
+		} finally {
+			autoGrouping = false;
 		}
 	}
 
-	let collections = $derived.by(() => {
-		const tags = new SvelteSet<string>();
-		$games.forEach((g) => g.tags?.forEach((t) => tags.add(t)));
-		return Array.from(tags).sort();
+	let gameStatsMap = $derived($librarySummary.statsById);
+
+	function getRemainingHours(game: Game, isPlatinum: boolean): number | null {
+		if (isPlatinum) return null;
+		return computeRemainingCompletionistHours(
+			$hltbCache[game.id]?.completionist_hours,
+			game.playtime_seconds ?? 0
+		);
+	}
+
+	let runningMatchedGame = $derived.by((): Game | null => {
+		const rg = $runningGame;
+		if (!rg) return null;
+		if (rg.game_id) {
+			const byId = $librarySummary.byId.get(rg.game_id);
+			if (byId) return byId;
+		}
+		if (rg.app_id) {
+			const bySteam = $librarySummary.bySteamId.get(rg.app_id);
+			if (bySteam) return bySteam;
+		}
+		return null;
 	});
 
-	function getExeName(game: Game): string {
-		if (!game.path_buf) return '';
-		const parts = game.path_buf.split(/[\\/]/);
-		return parts[parts.length - 1] || '';
-	}
-
-	function formatDate(timestamp: number | null): string {
-		if (!timestamp) return '---';
-		return new Date(timestamp * 1000).toLocaleDateString($i18n.locale, {
-			year: 'numeric',
-			month: 'short',
-			day: 'numeric'
-		});
-	}
-
-	type GameStats = {
-		completionPct: number;
-		isPlatinum: boolean;
-		unlockedAll: number;
-		lastUnlockedTs: number;
-		remainingHours: number | null;
-	};
-
-	let gameStatsMap = $derived.by(() => {
-		const map = new SvelteMap<string, GameStats>();
+	let collectionStats = $derived.by(() => {
+		const tagCounts = new SvelteMap<string, number>();
+		let uncategorizedCount = 0;
 		for (const g of $games) {
-			const achs = g.achievements ?? [];
-			const progress = computeGameProgress(achs, g.achievement_groups);
-			let lastUnlockedTs = 0;
-			for (const a of achs) {
-				const t = a.unlocked_time ?? 0;
-				if (t > lastUnlockedTs) lastUnlockedTs = t;
+			if (g.tags && g.tags.length > 0) {
+				const uniqueTags = new SvelteSet(g.tags);
+				for (const tag of uniqueTags) {
+					tagCounts.set(tag, (tagCounts.get(tag) ?? 0) + 1);
+				}
+			} else {
+				uncategorizedCount += 1;
 			}
-			const remainingHours = progress.isPlatinum
-				? null
-				: computeRemainingCompletionistHours(
-						hltbMap[g.id]?.completionist_hours,
-						g.playtime_seconds ?? 0
-					);
-			map.set(g.id, {
-				completionPct: getGameCompletionPct(g),
-				isPlatinum: progress.isPlatinum,
-				unlockedAll: progress.unlockedAll,
-				lastUnlockedTs,
-				remainingHours
+		}
+		const tags = Array.from(tagCounts.keys()).sort((a, b) => a.localeCompare(b));
+		return { tags, tagCounts, uncategorizedCount };
+	});
+
+	let tabCounts = $derived.by(() => {
+		let favorites = 0;
+		let completed = 0;
+		let inProgress = 0;
+		for (const g of $games) {
+			const stats = gameStatsMap.get(g.id);
+			if (g.is_favorite) favorites += 1;
+			if (stats?.isPlatinum) completed += 1;
+			else if ((stats?.unlockedAll ?? 0) > 0) inProgress += 1;
+		}
+		return {
+			all: $games.length,
+			favorites,
+			completed,
+			inProgress,
+			collections: collectionStats.tags.length
+		};
+	});
+
+	let activeLibraryTab = $derived<LibraryFilterTab>($gameFilters.libraryTab ?? 'all');
+
+	let activeCollectionId = $derived.by((): string => {
+		const c = $gameFilters.collection;
+		if (c === 'all' || c === UNCATEGORIZED_COLLECTION) return c;
+		return collectionStats.tagCounts.has(c) ? c : 'all';
+	});
+
+	let activeSortBy = $derived<SortKey>(
+		$gameFilters.sortBy === 'date' ||
+			$gameFilters.sortBy === 'completion' ||
+			$gameFilters.sortBy === 'remaining_time' ||
+			$gameFilters.sortBy === 'name'
+			? $gameFilters.sortBy
+			: 'name'
+	);
+
+	let activeDisplayMode = $derived<'grid' | 'list'>(
+		$gameFilters.displayMode === 'list' ? 'list' : 'grid'
+	);
+
+	$effect(() => {
+		void activeLibraryTab;
+		void activeCollectionId;
+		void activeSortBy;
+		void $gameFilters.sortOrder;
+		void $gameFilters.searchQuery;
+		const mode = activeDisplayMode;
+		visibleLimit = mode === 'grid' ? GRID_BATCH_SIZE : LIST_BATCH_SIZE;
+	});
+
+	let primaryFilterItems = $derived<FilterPillItem[]>([
+		{ id: 'all', label: $i18n.t('library.filter.all'), count: tabCounts.all },
+		{ id: 'favorites', label: $i18n.t('library.filter.favorites'), count: tabCounts.favorites },
+		{ id: 'completed', label: $i18n.t('library.filter.completed'), count: tabCounts.completed },
+		{
+			id: 'in-progress',
+			label: $i18n.t('library.filter.inProgress'),
+			count: tabCounts.inProgress
+		},
+		{
+			id: 'collections',
+			label: $i18n.t('library.filter.collections'),
+			count: tabCounts.collections
+		}
+	]);
+
+	let collectionPillItems = $derived.by((): FilterPillItem[] => {
+		const items: FilterPillItem[] = [
+			{ id: 'all', label: $i18n.t('library.filter.all'), count: $games.length }
+		];
+		for (const tag of collectionStats.tags) {
+			items.push({
+				id: tag,
+				label: tag,
+				count: collectionStats.tagCounts.get(tag) ?? 0
 			});
 		}
-		return map;
-	});
-
-	let groupedGames = $derived.by(() => {
-		const groups: { label: string; games: Game[] }[] = [];
-		const map: Record<string, Game[]> = {};
-
-		filteredGames.forEach((game) => {
-			const lastUnlocked = gameStatsMap.get(game.id)?.lastUnlockedTs ?? 0;
-			const date = lastUnlocked > 0 ? new Date(lastUnlocked * 1000) : null;
-			const label = date
-				? date.toLocaleDateString($i18n.locale, { month: 'long', year: 'numeric' })
-				: $i18n.t('games.neverPlayed');
-
-			if (!map[label]) {
-				map[label] = [];
-				groups.push({ label, games: map[label] });
-			}
-			map[label].push(game);
+		items.push({
+			id: UNCATEGORIZED_COLLECTION,
+			label: $i18n.t('library.uncategorized'),
+			count: collectionStats.uncategorizedCount
 		});
-
-		return groups;
+		return items;
 	});
+
+	let sortPillItems = $derived.by((): FilterPillItem[] => {
+		const dir = $gameFilters.sortOrder === 'asc' ? '↑' : '↓';
+		return [
+			{
+				id: 'date',
+				label: $i18n.t('library.sort.recent'),
+				suffix: activeSortBy === 'date' ? dir : undefined
+			},
+			{
+				id: 'completion',
+				label: $i18n.t('library.sort.progress'),
+				suffix: activeSortBy === 'completion' ? dir : undefined
+			},
+			{
+				id: 'remaining_time',
+				label: $i18n.t('library.sort.hltb'),
+				suffix: activeSortBy === 'remaining_time' ? dir : undefined
+			},
+			{
+				id: 'name',
+				label: $i18n.t('library.sort.az'),
+				suffix: activeSortBy === 'name' ? dir : undefined
+			}
+		];
+	});
+
+	let autoGroupLabel = $derived(
+		$i18n.t('collections.autoGroup').replace(/^\p{Extended_Pictographic}\s*/u, '')
+	);
 
 	let filteredGames = $derived.by((): Game[] => {
 		let result = [...$games];
-		const { status, favorite, collection, sortBy, sortOrder, searchQuery } = $gameFilters;
+		const { sortOrder, searchQuery } = $gameFilters;
 
-		// Filter by search (Name + Tags)
-		if (searchQuery) {
-			const q = searchQuery.toLowerCase();
-			result = result.filter(
-				(g) => g.name.toLowerCase().includes(q) || g.tags?.some((t) => t.toLowerCase().includes(q))
-			);
-		}
-
-		// Filter by status
-		if (status !== 'all') {
+		const trimmedQuery = searchQuery.trim().toLowerCase();
+		if (trimmedQuery) {
 			result = result.filter((g) => {
-				const stats = gameStatsMap.get(g.id);
-				const isPlatinum = stats?.isPlatinum ?? false;
-				const unlocked = stats?.unlockedAll ?? 0;
-
-				if (status === 'completed') return isPlatinum;
-				if (status === 'in-progress') return !isPlatinum && unlocked > 0;
-				if (status === 'todo') return !isPlatinum && unlocked === 0;
-				return true;
+				const st = gameStatsMap.get(g.id);
+				if (st) return st.searchText.includes(trimmedQuery);
+				return (
+					(g.name || '').toLowerCase().includes(trimmedQuery) ||
+					g.tags?.some((t) => t.toLowerCase().includes(trimmedQuery)) ||
+					getGamePlatformLabel(g).toLowerCase().includes(trimmedQuery)
+				);
 			});
 		}
 
-		// Filter by favorite
-		if (favorite === 'yes') {
+		if (activeLibraryTab === 'favorites') {
 			result = result.filter((g) => g.is_favorite);
-		} else if (favorite === 'no') {
-			result = result.filter((g) => !g.is_favorite);
+		} else if (activeLibraryTab === 'completed') {
+			result = result.filter((g) => gameStatsMap.get(g.id)?.isPlatinum ?? false);
+		} else if (activeLibraryTab === 'in-progress') {
+			result = result.filter((g) => {
+				const stats = gameStatsMap.get(g.id);
+				return Boolean(stats && !stats.isPlatinum && stats.unlockedAll > 0);
+			});
+		} else if (activeLibraryTab === 'collections') {
+			if (activeCollectionId === UNCATEGORIZED_COLLECTION) {
+				result = result.filter((g) => !g.tags || g.tags.length === 0);
+			} else if (activeCollectionId !== 'all') {
+				result = result.filter((g) => Boolean(g.tags?.includes(activeCollectionId)));
+			}
 		}
 
-		// Filter by collection (tag)
-		if (collection !== 'all') {
-			result = result.filter((g) => g.tags?.includes(collection));
-		}
+		// Read $hltbCache only when sorting by remaining_time so HLTB updates never re-sort other views
+		const hltbSnapshot = activeSortBy === 'remaining_time' ? $hltbCache : null;
 
-		// Sort
 		result.sort((a, b) => {
+			const statsA = gameStatsMap.get(a.id);
+			const statsB = gameStatsMap.get(b.id);
 			let cmp = 0;
-			if (sortBy === 'remaining_time') {
-				const remA = gameStatsMap.get(a.id)?.remainingHours ?? null;
-				const remB = gameStatsMap.get(b.id)?.remainingHours ?? null;
+
+			if (activeSortBy === 'remaining_time' && hltbSnapshot) {
+				const remA = statsA?.isPlatinum
+					? null
+					: computeRemainingCompletionistHours(
+							hltbSnapshot[a.id]?.completionist_hours,
+							a.playtime_seconds ?? 0
+						);
+				const remB = statsB?.isPlatinum
+					? null
+					: computeRemainingCompletionistHours(
+							hltbSnapshot[b.id]?.completionist_hours,
+							b.playtime_seconds ?? 0
+						);
 				if (remA !== null && remB === null) return -1;
 				if (remA === null && remB !== null) return 1;
-				cmp = remA !== null && remB !== null ? remA - remB : a.name.localeCompare(b.name);
-			} else if (sortBy === 'name') {
-				cmp = a.name.localeCompare(b.name);
-			} else if (sortBy === 'completion') {
 				cmp =
-					(gameStatsMap.get(a.id)?.completionPct ?? 0) -
-					(gameStatsMap.get(b.id)?.completionPct ?? 0);
-			} else if (sortBy === 'exe_name') {
-				cmp = getExeName(a).localeCompare(getExeName(b));
-			} else if (sortBy === 'date') {
-				const lastA = gameStatsMap.get(a.id)?.lastUnlockedTs ?? 0;
-				const lastB = gameStatsMap.get(b.id)?.lastUnlockedTs ?? 0;
-				cmp = lastA - lastB;
+					remA !== null && remB !== null ? remA - remB : (a.name || '').localeCompare(b.name || '');
+			} else if (activeSortBy === 'name') {
+				cmp = (a.name || '').localeCompare(b.name || '');
+			} else if (activeSortBy === 'completion') {
+				cmp = (statsA?.completionPct ?? 0) - (statsB?.completionPct ?? 0);
+				if (cmp === 0) cmp = (statsA?.unlockedAll ?? 0) - (statsB?.unlockedAll ?? 0);
+			} else if (activeSortBy === 'date') {
+				cmp = (statsA?.lastUnlockedTs ?? 0) - (statsB?.lastUnlockedTs ?? 0);
 			}
 
-			if (cmp === 0) cmp = a.name.localeCompare(b.name);
+			if (cmp === 0) cmp = (a.name || '').localeCompare(b.name || '');
 
 			return sortOrder === 'asc' ? cmp : -cmp;
 		});
@@ -231,7 +376,213 @@
 		return result;
 	});
 
+	let visibleGames = $derived(
+		filteredGames.length > visibleLimit ? filteredGames.slice(0, visibleLimit) : filteredGames
+	);
+	let hasMoreGames = $derived(filteredGames.length > visibleLimit);
+
+	let previewGame = $derived.by((): Game | null => {
+		if (previewGameId) {
+			const inFiltered = filteredGames.find((g) => g.id === previewGameId);
+			if (inFiltered) return inFiltered;
+		}
+		if (filteredGames.length > 0) return filteredGames[0];
+		if (previewGameId) {
+			const inAll = $librarySummary.byId.get(previewGameId);
+			if (inAll) return inAll;
+		}
+		return $games[0] ?? null;
+	});
+
+	let isPreviewRunning = $derived(
+		Boolean(previewGame && runningMatchedGame && previewGame.id === runningMatchedGame.id)
+	);
+
+	$effect(() => {
+		const game = previewGame;
+		if (!game || !isTauriRuntime()) return;
+		const id = game.id;
+		const name = game.name;
+		const alreadyCached = untrack(() => Boolean($hltbCache[id]));
+		if (alreadyCached) return;
+		void fetchHltbForGame(id, name, false);
+	});
+
+	let previewMetaParts = $derived.by((): string[] => {
+		if (!previewGame) return [];
+		const stats = gameStatsMap.get(previewGame.id);
+		const parts: string[] = [getGamePlatformLabel(previewGame)];
+
+		const unlocked = stats?.unlockedDisplay ?? 0;
+		const total = stats?.totalDisplay ?? 0;
+		const pct = stats?.completionPct ?? 0;
+		parts.push(
+			$i18n.t('objectives.roulette.reasonGameStarted', {
+				unlocked,
+				total,
+				pct
+			})
+		);
+
+		const remainingHours = getRemainingHours(previewGame, stats?.isPlatinum ?? false);
+		if (remainingHours !== null) {
+			parts.push(
+				$i18n.t('objectives.remainingTimeBadge', {
+					time: formatRemainingTimeHours(remainingHours)
+				})
+			);
+		}
+
+		return parts;
+	});
+
+	let hasActiveFilters = $derived(
+		activeLibraryTab !== 'all' ||
+			$gameFilters.searchQuery.trim().length > 0 ||
+			activeCollectionId !== 'all'
+	);
+
+	function handleTabChange(id: string) {
+		gameFilters.setTab(id as LibraryFilterTab);
+	}
+
+	function handleCollectionChange(id: string) {
+		gameFilters.update((f) => ({
+			...f,
+			libraryTab: 'collections',
+			collection: id
+		}));
+	}
+
+	function handleSortChange(id: string) {
+		const nextSort = id as SortKey;
+		gameFilters.update((f) => {
+			const currentSort: SortKey =
+				f.sortBy === 'date' ||
+				f.sortBy === 'completion' ||
+				f.sortBy === 'remaining_time' ||
+				f.sortBy === 'name'
+					? f.sortBy
+					: 'name';
+
+			if (currentSort === nextSort) {
+				return {
+					...f,
+					sortBy: nextSort,
+					sortOrder: f.sortOrder === 'asc' ? 'desc' : 'asc'
+				};
+			}
+
+			const defaultOrder: 'asc' | 'desc' =
+				nextSort === 'date' || nextSort === 'completion' ? 'desc' : 'asc';
+
+			return {
+				...f,
+				sortBy: nextSort,
+				sortOrder: defaultOrder
+			};
+		});
+	}
+
+	function setDisplayMode(mode: 'grid' | 'list') {
+		gameFilters.update((f) => ({ ...f, displayMode: mode }));
+	}
+
+	function prefersReducedMotion(): boolean {
+		return (
+			typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+		);
+	}
+
+	function measureGridCols(el: HTMLDivElement): number {
+		const raw = getComputedStyle(el).gridTemplateColumns.trim();
+		if (!raw || raw === 'none') return 1;
+		return Math.max(1, raw.split(/\s+/).filter(Boolean).length);
+	}
+
+	$effect(() => {
+		const el = gridEl;
+		if (!el || activeDisplayMode !== 'grid') return;
+		gridCols = measureGridCols(el);
+		const ro = new ResizeObserver(() => {
+			gridCols = measureGridCols(el);
+		});
+		ro.observe(el);
+		return () => ro.disconnect();
+	});
+
+	let expandedIdx = $derived(
+		expandedGameId ? filteredGames.findIndex((g) => g.id === expandedGameId) : -1
+	);
+
+	let expandedGame = $derived(expandedIdx >= 0 ? (filteredGames[expandedIdx] ?? null) : null);
+
+	$effect(() => {
+		if (expandedIdx >= 0 && expandedIdx >= visibleLimit) {
+			const batch = activeDisplayMode === 'grid' ? GRID_BATCH_SIZE : LIST_BATCH_SIZE;
+			visibleLimit = expandedIdx + batch;
+		}
+	});
+
+	let expandedRowEndIdx = $derived(
+		activeDisplayMode === 'grid' && expandedIdx >= gridCols
+			? Math.min(
+					visibleGames.length - 1,
+					Math.floor(expandedIdx / gridCols) * gridCols + gridCols - 1
+				)
+			: -1
+	);
+
+	$effect(() => {
+		const id = expandedGameId;
+		if (!id) return;
+		const list = filteredGames;
+		const mode = activeDisplayMode;
+		const cols = gridCols;
+		const idx = list.findIndex((g) => g.id === id);
+		if (idx === -1 || (mode === 'grid' ? idx < cols : idx < 1)) {
+			expandedGameId = null;
+		}
+	});
+
+	$effect(() => {
+		const id = expandedGameId;
+		const el = inlinePreviewEl;
+		if (!id || !el || typeof window === 'undefined') return;
+		const raf = requestAnimationFrame(() => {
+			el.scrollIntoView({
+				behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+				block: 'nearest'
+			});
+		});
+		return () => cancelAnimationFrame(raf);
+	});
+
+	function selectPreview(gameId: string, idx: number) {
+		previewGameId = gameId;
+		if (activeDisplayMode === 'grid') {
+			if (idx < gridCols) {
+				expandedGameId = null;
+			} else {
+				expandedGameId = expandedGameId === gameId ? null : gameId;
+			}
+		} else {
+			if (idx === 0) {
+				expandedGameId = null;
+			} else {
+				expandedGameId = expandedGameId === gameId ? null : gameId;
+			}
+		}
+	}
+
+	function handleWindowKeydown(e: KeyboardEvent) {
+		if (e.key === 'Escape' && expandedGameId && !artworkModalOpen) {
+			expandedGameId = null;
+		}
+	}
+
 	function openGame(gameId: string) {
+		selectedGameId.set(gameId);
 		void goto(resolve('/(app)/games/[id]', { id: gameId }));
 	}
 
@@ -239,1303 +590,1646 @@
 		gameFilters.reset();
 	}
 
-	function toggleSortOrder() {
-		gameFilters.update((f) => ({
-			...f,
-			sortOrder: f.sortOrder === 'asc' ? 'desc' : 'asc'
-		}));
+	function formatDate(timestamp: number): string {
+		return formatMediumDate(timestamp, $i18n.locale);
+	}
+
+	function markFailedArtwork(url: string) {
+		markArtworkUrlFailed(url);
+		failedUrlVersion += 1;
+	}
+
+	function getListCoverUrl(game: Game): string {
+		void failedUrlVersion;
+		const candidates = getGameCoverCandidates(game, $customArtwork[game.id]);
+		for (const url of candidates) {
+			if (!isArtworkUrlFailed(url)) return url;
+		}
+		return '';
+	}
+
+	function getInlineHeroUrl(game: Game): string {
+		void failedUrlVersion;
+		const candidates = getGameHeroCandidates(game, $customArtwork[game.id]);
+		for (const url of candidates) {
+			if (!isArtworkUrlFailed(url)) return url;
+		}
+		return '';
+	}
+
+	function getMonogram(title: string): string {
+		const words = (title || 'G').trim().split(/\s+/).filter(Boolean);
+		if (words.length >= 2) return `${words[0][0]}${words[1][0]}`.toUpperCase();
+		return (words[0] || 'G').slice(0, 2).toUpperCase();
 	}
 </script>
 
-<main class="games-page">
-	<div class="controls">
-		<div class="search-box">
-			<div class="search-wrapper">
-				<input
-					type="text"
-					placeholder={$i18n.t('games.searchPlaceholder')}
-					bind:value={$gameFilters.searchQuery}
-					class="search-input"
-				/>
-				{#if $gameFilters.searchQuery}
-					<button class="clear-search" onclick={() => ($gameFilters.searchQuery = '')}>×</button>
-				{/if}
-			</div>
-		</div>
+<svelte:window onkeydown={handleWindowKeydown} />
 
-		<div class="filter-group">
-			<div class="filter-item">
-				<label for="status-filter">{$i18n.t('games.filter.status')}</label>
-				<select id="status-filter" bind:value={$gameFilters.status} class="filter-select">
-					<option value="all">{$i18n.t('games.status.all')}</option>
-					<option value="todo">{$i18n.t('games.status.todo')}</option>
-					<option value="in-progress">{$i18n.t('games.status.inProgress')}</option>
-					<option value="completed">{$i18n.t('games.status.completed')}</option>
-				</select>
-			</div>
-
-			<div class="filter-item">
-				<label for="fav-filter">{$i18n.t('games.filter.favorite')}</label>
-				<select id="fav-filter" bind:value={$gameFilters.favorite} class="filter-select">
-					<option value="all">{$i18n.t('games.favorite.all')}</option>
-					<option value="yes">{$i18n.t('games.favorite.yes')}</option>
-					<option value="no">{$i18n.t('games.favorite.no')}</option>
-				</select>
-			</div>
-
-			<div class="filter-item">
-				<label for="collection-filter">{$i18n.t('games.filter.collection')}</label>
-				<select id="collection-filter" bind:value={$gameFilters.collection} class="filter-select">
-					<option value="all">{$i18n.t('games.filter.all')}</option>
-					{#each collections as tag (tag)}
-						<option value={tag}>{tag}</option>
-					{/each}
-				</select>
-			</div>
-
-			<div class="filter-item">
-				<label for="sort-by">{$i18n.t('games.sort.label')}</label>
-				<div class="sort-controls">
-					<select id="sort-by" bind:value={$gameFilters.sortBy} class="filter-select">
-						<option value="name">{$i18n.t('games.sort.name')}</option>
-						<option value="date">{$i18n.t('games.sort.date')}</option>
-						<option value="completion">{$i18n.t('games.sort.completion')}</option>
-						<option value="exe_name">{$i18n.t('games.sort.exe')}</option>
-						<option value="remaining_time">{$i18n.t('objectives.sort.remainingTime')}</option>
-					</select>
-					<button
-						class="sort-order-btn"
-						onclick={toggleSortOrder}
-						title={$i18n.t('games.sort.changeOrder')}
+<main class="library-page">
+	<HeroBanner
+		game={previewGame}
+		metaParts={previewMetaParts}
+		tags={previewGame?.tags ?? []}
+		isRunning={isPreviewRunning}
+		compact={true}
+	>
+		{#snippet actions()}
+			{#if previewGame}
+				<button type="button" class="hero-cta-primary" onclick={() => openGame(previewGame.id)}>
+					<span>{$i18n.t('hero.viewGame')}</span>
+					<svg
+						width="15"
+						height="15"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2.2"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						aria-hidden="true"
 					>
-						{$gameFilters.sortOrder === 'asc' ? '↑' : '↓'}
+						<line x1="5" y1="12" x2="19" y2="12" />
+						<polyline points="12 5 19 12 12 19" />
+					</svg>
+				</button>
+
+				<button
+					type="button"
+					class="hero-icon-btn"
+					class:is-favorited={previewGame.is_favorite}
+					aria-pressed={previewGame.is_favorite}
+					aria-label={$i18n.t(
+						previewGame.is_favorite ? 'games.action.removeFavorite' : 'games.action.addFavorite'
+					)}
+					title={$i18n.t(
+						previewGame.is_favorite ? 'games.action.removeFavorite' : 'games.action.addFavorite'
+					)}
+					onclick={() => void toggleGameFavorite(previewGame.id)}
+				>
+					<svg
+						width="16"
+						height="16"
+						viewBox="0 0 24 24"
+						fill={previewGame.is_favorite ? 'currentColor' : 'none'}
+						stroke="currentColor"
+						stroke-width="2"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						aria-hidden="true"
+					>
+						<path
+							d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
+						/>
+					</svg>
+				</button>
+
+				<button
+					type="button"
+					class="hero-icon-btn"
+					aria-label={$i18n.t('hero.customizeArtwork')}
+					title={$i18n.t('hero.customizeArtwork')}
+					onclick={() => (artworkModalOpen = true)}
+				>
+					<svg
+						width="16"
+						height="16"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						aria-hidden="true"
+					>
+						<rect x="3" y="3" width="18" height="18" rx="3" />
+						<circle cx="8.5" cy="8.5" r="1.5" />
+						<path d="M21 15l-5-5L5 21" />
+					</svg>
+				</button>
+			{/if}
+		{/snippet}
+
+		{#snippet empty()}
+			<div class="empty-hero">
+				<h1 class="empty-hero-title">{$i18n.t('topbar.library')}</h1>
+				<p class="empty-hero-desc">{$i18n.t('home.noGamesYet')}</p>
+				<div class="empty-hero-actions">
+					<button type="button" class="hero-cta-primary" onclick={() => settingsOpen.set(true)}>
+						<span>{$i18n.t('nav.settings')}</span>
 					</button>
 				</div>
 			</div>
+		{/snippet}
+	</HeroBanner>
 
-			<button class="reset-btn" onclick={resetFilters}>
-				{$i18n.t('games.reset')}
-			</button>
-
-			<button
-				class="auto-group-btn"
-				onclick={autoGroup}
-				title={$i18n.t('collections.autoGroupTitle')}
-			>
-				{$i18n.t('collections.autoGroup')}
-			</button>
-		</div>
-
-		<div class="view-modes">
-			<button
-				class="view-btn"
-				class:active={$gameFilters.displayMode === 'grid'}
-				onclick={() => ($gameFilters.displayMode = 'grid')}
-				title={$i18n.t('games.view.grid')}
-			>
-				<svg
-					width="15"
-					height="15"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					aria-hidden="true"
-				>
-					<rect x="3" y="3" width="7" height="7" rx="1" />
-					<rect x="14" y="3" width="7" height="7" rx="1" />
-					<rect x="3" y="14" width="7" height="7" rx="1" />
-					<rect x="14" y="14" width="7" height="7" rx="1" />
-				</svg>
-			</button>
-			<button
-				class="view-btn"
-				class:active={$gameFilters.displayMode === 'list'}
-				onclick={() => ($gameFilters.displayMode = 'list')}
-				title={$i18n.t('games.view.list')}
-			>
-				<svg
-					width="15"
-					height="15"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					aria-hidden="true"
-				>
-					<line x1="8" y1="6" x2="21" y2="6" />
-					<line x1="8" y1="12" x2="21" y2="12" />
-					<line x1="8" y1="18" x2="21" y2="18" />
-					<line x1="3" y1="6" x2="3.01" y2="6" />
-					<line x1="3" y1="12" x2="3.01" y2="12" />
-					<line x1="3" y1="18" x2="3.01" y2="18" />
-				</svg>
-			</button>
-			<button
-				class="view-btn"
-				class:active={$gameFilters.displayMode === 'timeline'}
-				onclick={() => ($gameFilters.displayMode = 'timeline')}
-				title={$i18n.t('games.view.timeline')}
-			>
-				<svg
-					width="15"
-					height="15"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-					aria-hidden="true"
-				>
-					<circle cx="12" cy="12" r="9" />
-					<polyline points="12 7 12 12 15 14" />
-				</svg>
-			</button>
-		</div>
-	</div>
-
-	<div class="results-info">
-		{$i18n.t('games.results', { count: filteredGames.length })}
-	</div>
-
-	{#snippet remainingTimeBadge(hours: number, compact = false)}
-		<div class="card-remaining-time" class:compact>
-			<svg
-				width={compact ? 10 : 11}
-				height={compact ? 10 : 11}
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2"
-				stroke-linecap="round"
-				stroke-linejoin="round"
-				aria-hidden="true"
-			>
-				<circle cx="12" cy="12" r="9" />
-				<polyline points="12 7 12 12 15 14" />
-			</svg>
-			<span>
-				{$i18n.t('objectives.remainingTimeBadge', {
-					time: formatRemainingTimeHours(hours)
-				})}
-			</span>
-		</div>
-	{/snippet}
-
-	{#if $gameFilters.displayMode === 'grid'}
-		<div class="games-grid">
-			{#each filteredGames as game (game.id)}
-				{@const stats = gameStatsMap.get(game.id)}
-				{@const pct = stats?.completionPct ?? 0}
-				{@const remainingHours = stats?.remainingHours ?? null}
-				<div class="game-card-container">
-					<div
-						class="game-card"
-						class:selected={$selectedGameId === game.id}
-						role="button"
-						tabindex="0"
-						onclick={() => openGame(game.id)}
-						onkeydown={(e) => {
-							if (e.target !== e.currentTarget) return;
-							if (e.key === 'Enter' || e.key === ' ') {
-								e.preventDefault();
-								openGame(game.id);
-							}
-						}}
-					>
-						<div class="card-image">
-							{#if game.header_image_url}
-								<img src={game.header_image_url} alt={game.name} loading="lazy" decoding="async" />
-							{:else if game.steam_id}
-								<img
-									src="https://cdn.cloudflare.steamstatic.com/steam/apps/{game.steam_id}/header.jpg"
-									alt={game.name}
-									loading="lazy"
-									decoding="async"
-								/>
-							{:else}
-								<div class="no-image">{$i18n.t('games.noImage')}</div>
-							{/if}
-						</div>
-						<div class="card-content">
-							<h3 class="card-title">{game.name}</h3>
-							<div class="card-progress">
-								<div class="progress-bar">
-									<div
-										class="progress-fill"
-										style:width={pct + '%'}
-										style:background={pct === 100 ? 'var(--completed)' : 'var(--accent)'}
-									></div>
-								</div>
-								<span
-									class="progress-text"
-									style:color={pct === 100 ? 'var(--completed)' : 'var(--accent)'}>{pct}%</span
-								>
-							</div>
-							{#if remainingHours !== null}
-								{@render remainingTimeBadge(remainingHours)}
-							{/if}
-							<div class="card-actions">
-								<button
-									class="action-btn theme-btn"
-									class:active={$settings.dynamicTheme && $selectedGameId === game.id}
-									onclick={(e) => {
-										e.stopPropagation();
-										applyGameTheme(game.id);
-									}}
-									title={$i18n.t('games.action.useAsTheme')}
-									aria-label={$i18n.t('games.action.useAsTheme')}
-								>
-									<svg
-										width="14"
-										height="14"
-										viewBox="0 0 24 24"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="2"
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										aria-hidden="true"
-									>
-										<circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
-										<circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
-										<circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
-										<circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
-										<path
-											d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"
-										/>
-									</svg>
-								</button>
-								<button
-									class="action-btn fav-btn"
-									class:favorited={game.is_favorite}
-									onclick={(e) => {
-										e.stopPropagation();
-										toggleGameFavorite(game.id);
-									}}
-									title={$i18n.t(
-										game.is_favorite ? 'games.action.removeFavorite' : 'games.action.addFavorite'
-									)}
-									aria-label={$i18n.t(
-										game.is_favorite ? 'games.action.removeFavorite' : 'games.action.addFavorite'
-									)}
-								>
-									<svg
-										width="14"
-										height="14"
-										viewBox="0 0 24 24"
-										fill={game.is_favorite ? 'currentColor' : 'none'}
-										stroke="currentColor"
-										stroke-width="2"
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										aria-hidden="true"
-									>
-										<path
-											d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
-										/>
-									</svg>
-								</button>
-								<button
-									class="action-btn open-btn"
-									onclick={(e) => {
-										e.stopPropagation();
-										openGame(game.id);
-									}}
-									title={$i18n.t('games.action.openGame')}
-									aria-label={$i18n.t('games.action.openGame')}
-								>
-									<svg
-										width="14"
-										height="14"
-										viewBox="0 0 24 24"
-										fill="none"
-										stroke="currentColor"
-										stroke-width="2"
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										aria-hidden="true"
-									>
-										<line x1="5" y1="12" x2="19" y2="12" />
-										<polyline points="12 5 19 12 12 19" />
-									</svg>
-								</button>
-							</div>
-						</div>
-					</div>
+	<div class="library-body">
+		<section class="controls-section" aria-label={$i18n.t('topbar.library')}>
+			<div class="filter-bar">
+				<div class="filter-bar-left">
+					<FilterPills
+						items={primaryFilterItems}
+						activeId={activeLibraryTab}
+						onchange={handleTabChange}
+						ariaLabel={$i18n.t('topbar.library')}
+					/>
 				</div>
-			{/each}
-		</div>
-	{:else if $gameFilters.displayMode === 'list'}
-		<div class="games-list">
-			<div class="list-header">
-				<span class="col-cover"></span>
-				<span class="col-name">{$i18n.t('games.sort.name')}</span>
-				<span class="col-exe">{$i18n.t('games.sort.exe')}</span>
-				<span class="col-completion">{$i18n.t('games.sort.completion')}</span>
-				<span class="col-date">{$i18n.t('games.sort.date')}</span>
-				<span class="col-actions"></span>
-			</div>
-			{#each filteredGames as game (game.id)}
-				{@const stats = gameStatsMap.get(game.id)}
-				{@const pct = stats?.completionPct ?? 0}
-				{@const lastTs = stats?.lastUnlockedTs ?? 0}
-				{@const remainingHours = stats?.remainingHours ?? null}
-				<div
-					class="list-item"
-					class:selected={$selectedGameId === game.id}
-					role="button"
-					tabindex="0"
-					onclick={() => openGame(game.id)}
-					onkeydown={(e) => {
-						if (e.target !== e.currentTarget) return;
-						if (e.key === 'Enter' || e.key === ' ') {
-							e.preventDefault();
-							openGame(game.id);
-						}
-					}}
-				>
-					<div class="col-cover">
-						<img
-							src={getGameIconUrl(game)}
-							alt={game.name}
-							class="list-icon"
-							loading="lazy"
-							decoding="async"
+
+				<div class="filter-bar-right">
+					<div class="search-field">
+						<svg
+							class="search-icon"
+							width="14"
+							height="14"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2"
+							stroke-linecap="round"
+							aria-hidden="true"
+						>
+							<circle cx="11" cy="11" r="7" />
+							<line x1="20" y1="20" x2="16.2" y2="16.2" />
+						</svg>
+						<input
+							type="text"
+							class="search-input"
+							placeholder={$i18n.t('library.searchPlaceholder')}
+							aria-label={$i18n.t('library.searchPlaceholder')}
+							bind:value={$gameFilters.searchQuery}
 						/>
-					</div>
-					<div class="col-name">
-						<h3 class="list-title">{game.name}</h3>
-					</div>
-					<div class="col-exe">
-						<span class="exe-name">{getExeName(game)}</span>
-					</div>
-					<div class="col-completion">
-						<div class="list-progress">
-							<div class="progress-bar">
-								<div
-									class="progress-fill"
-									style:width={pct + '%'}
-									style:background={pct === 100 ? 'var(--completed)' : 'var(--accent)'}
-								></div>
-							</div>
-							<span class="list-pct" style:color={pct === 100 ? 'var(--completed)' : 'inherit'}
-								>{pct}%</span
+						{#if $gameFilters.searchQuery}
+							<button
+								type="button"
+								class="search-clear"
+								aria-label={$i18n.t('button.close')}
+								onclick={() => ($gameFilters.searchQuery = '')}
 							>
-						</div>
-						{#if remainingHours !== null}
-							{@render remainingTimeBadge(remainingHours, true)}
+								<svg
+									width="12"
+									height="12"
+									viewBox="0 0 24 24"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="2.4"
+									stroke-linecap="round"
+									aria-hidden="true"
+								>
+									<line x1="18" y1="6" x2="6" y2="18" />
+									<line x1="6" y1="6" x2="18" y2="18" />
+								</svg>
+							</button>
 						{/if}
 					</div>
-					<div class="col-date">
-						<span class="date-text">{formatDate(lastTs)}</span>
-					</div>
-					<div class="col-actions">
-						<div class="list-actions">
-							<button
-								class="action-btn theme-btn"
-								class:active={$settings.dynamicTheme && $selectedGameId === game.id}
-								onclick={(e) => {
-									e.stopPropagation();
-									applyGameTheme(game.id);
-								}}
-								title={$i18n.t('games.action.useAsTheme')}
-								aria-label={$i18n.t('games.action.useAsTheme')}
+
+					<FilterPills
+						items={sortPillItems}
+						activeId={activeSortBy}
+						onchange={handleSortChange}
+						size="sm"
+						ariaLabel={$i18n.t('games.sort.label')}
+					/>
+
+					<div class="view-switch" role="group" aria-label={$i18n.t('games.view.grid')}>
+						<button
+							type="button"
+							class="view-btn"
+							class:active={activeDisplayMode === 'grid'}
+							aria-pressed={activeDisplayMode === 'grid'}
+							aria-label={$i18n.t('games.view.grid')}
+							title={$i18n.t('games.view.grid')}
+							onclick={() => setDisplayMode('grid')}
+						>
+							<svg
+								width="14"
+								height="14"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								aria-hidden="true"
 							>
-								<svg
-									width="14"
-									height="14"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									stroke-width="2"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									aria-hidden="true"
-								>
-									<circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
-									<circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
-									<circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
-									<circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
-									<path
-										d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"
-									/>
-								</svg>
-							</button>
-							<button
-								class="action-btn fav-btn"
-								class:favorited={game.is_favorite}
-								onclick={(e) => {
-									e.stopPropagation();
-									toggleGameFavorite(game.id);
-								}}
-								title={$i18n.t(
-									game.is_favorite ? 'games.action.removeFavorite' : 'games.action.addFavorite'
-								)}
-								aria-label={$i18n.t(
-									game.is_favorite ? 'games.action.removeFavorite' : 'games.action.addFavorite'
-								)}
+								<rect x="3" y="3" width="7" height="7" rx="1" />
+								<rect x="14" y="3" width="7" height="7" rx="1" />
+								<rect x="3" y="14" width="7" height="7" rx="1" />
+								<rect x="14" y="14" width="7" height="7" rx="1" />
+							</svg>
+						</button>
+						<button
+							type="button"
+							class="view-btn"
+							class:active={activeDisplayMode === 'list'}
+							aria-pressed={activeDisplayMode === 'list'}
+							aria-label={$i18n.t('games.view.list')}
+							title={$i18n.t('games.view.list')}
+							onclick={() => setDisplayMode('list')}
+						>
+							<svg
+								width="14"
+								height="14"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2"
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								aria-hidden="true"
 							>
-								<svg
-									width="14"
-									height="14"
-									viewBox="0 0 24 24"
-									fill={game.is_favorite ? 'currentColor' : 'none'}
-									stroke="currentColor"
-									stroke-width="2"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									aria-hidden="true"
-								>
-									<path
-										d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
-									/>
-								</svg>
-							</button>
-							<button
-								class="action-btn open-btn"
-								onclick={(e) => {
-									e.stopPropagation();
-									openGame(game.id);
-								}}
-								title={$i18n.t('games.action.openGame')}
-								aria-label={$i18n.t('games.action.openGame')}
-							>
-								<svg
-									width="14"
-									height="14"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									stroke-width="2"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									aria-hidden="true"
-								>
-									<line x1="5" y1="12" x2="19" y2="12" />
-									<polyline points="12 5 19 12 12 19" />
-								</svg>
-							</button>
-						</div>
+								<line x1="8" y1="6" x2="21" y2="6" />
+								<line x1="8" y1="12" x2="21" y2="12" />
+								<line x1="8" y1="18" x2="21" y2="18" />
+								<line x1="3" y1="6" x2="3.01" y2="6" />
+								<line x1="3" y1="12" x2="3.01" y2="12" />
+								<line x1="3" y1="18" x2="3.01" y2="18" />
+							</svg>
+						</button>
 					</div>
 				</div>
-			{/each}
-		</div>
-	{:else}
-		<div class="games-timeline">
-			{#each groupedGames as group (group.label)}
-				<div class="timeline-group">
-					<div class="timeline-group-header">
-						<span class="group-label">{group.label}</span>
-					</div>
-					<div class="timeline-items">
-						{#each group.games as game (game.id)}
-							{@const stats = gameStatsMap.get(game.id)}
-							{@const pct = stats?.completionPct ?? 0}
-							{@const lastTs = stats?.lastUnlockedTs ?? 0}
-							{@const remainingHours = stats?.remainingHours ?? null}
-							<div class="timeline-item" class:selected={$selectedGameId === game.id}>
-								<div class="timeline-dot"></div>
-								<div
-									class="timeline-content"
-									role="button"
-									tabindex="0"
-									onclick={() => openGame(game.id)}
-									onkeydown={(e) => {
-										if (e.target !== e.currentTarget) return;
-										if (e.key === 'Enter' || e.key === ' ') {
-											e.preventDefault();
-											openGame(game.id);
-										}
-									}}
-								>
+			</div>
+
+			{#if activeLibraryTab === 'collections'}
+				<div class="collections-strip">
+					<FilterPills
+						items={collectionPillItems}
+						activeId={activeCollectionId}
+						onchange={handleCollectionChange}
+						size="sm"
+						ariaLabel={$i18n.t('library.filter.collections')}
+					/>
+
+					<button
+						type="button"
+						class="auto-group-btn"
+						disabled={autoGrouping}
+						title={$i18n.t('collections.autoGroupTitle')}
+						onclick={() => void autoGroup()}
+					>
+						<svg
+							width="13"
+							height="13"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+							aria-hidden="true"
+						>
+							<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+						</svg>
+						<span>{autoGroupLabel}</span>
+					</button>
+				</div>
+			{/if}
+
+			<div class="results-row">
+				<span class="results-count tabular-nums">
+					{$i18n.t('games.results', { count: filteredGames.length })}
+				</span>
+				{#if hasActiveFilters}
+					<button type="button" class="reset-link" onclick={resetFilters}>
+						{$i18n.t('games.reset')}
+					</button>
+				{/if}
+			</div>
+		</section>
+
+		{#if filteredGames.length === 0}
+			<div class="empty-results">
+				<p class="empty-results-text">
+					{$games.length === 0
+						? $i18n.t('home.noGamesYet')
+						: $i18n.t('games.results', { count: 0 })}
+				</p>
+				{#if hasActiveFilters}
+					<button type="button" class="reset-pill-btn" onclick={resetFilters}>
+						{$i18n.t('games.reset')}
+					</button>
+				{/if}
+			</div>
+		{:else if activeDisplayMode === 'grid'}
+			<div class="games-grid" bind:this={gridEl}>
+				{#each visibleGames as game, idx (game.id)}
+					{@const stats = gameStatsMap.get(game.id)}
+					<CoverCard
+						{game}
+						pct={stats?.completionPct ?? 0}
+						isPlatinum={stats?.isPlatinum ?? false}
+						unlockedCount={stats?.unlockedDisplay}
+						totalCount={stats?.totalDisplay}
+						selected={previewGame?.id === game.id}
+						showMeta={true}
+						size="grid"
+						onclick={() => selectPreview(game.id, idx)}
+						ondblclick={() => openGame(game.id)}
+					/>
+
+					{#if idx === expandedRowEndIdx && expandedGame}
+						{@const expStats = gameStatsMap.get(expandedGame.id)}
+						{@const expPct = expStats?.isPlatinum ? 100 : (expStats?.completionPct ?? 0)}
+						{@const expGold = Boolean(expStats?.isPlatinum || expPct >= 100)}
+						{@const expHero = getInlineHeroUrl(expandedGame)}
+						{@const expCover = getListCoverUrl(expandedGame)}
+						{@const expPlaytime =
+							(expandedGame.playtime_seconds ?? 0) > 0
+								? formatPlaytime(expandedGame.playtime_seconds)
+								: $i18n.t('games.neverPlayed')}
+						{@const expRemHours = getRemainingHours(expandedGame, expStats?.isPlatinum ?? false)}
+						{@const expRemaining =
+							expRemHours != null ? formatRemainingTimeHours(expRemHours) : null}
+						{#key expandedGame.id}
+							<div
+								class="inline-game-preview"
+								bind:this={inlinePreviewEl}
+								role="region"
+								aria-label={expandedGame.name || expandedGame.id}
+							>
+								{#if expHero}
 									<img
-										src={getGameIconUrl(game)}
-										alt={game.name}
-										class="timeline-icon"
-										loading="lazy"
+										src={expHero}
+										alt=""
+										class="inline-preview-bg"
 										decoding="async"
+										aria-hidden="true"
+										onerror={() => markFailedArtwork(expHero)}
 									/>
-									<div class="timeline-info">
-										<div class="timeline-header">
-											<h3 class="timeline-title">{game.name}</h3>
-											<span class="timeline-date">{formatDate(lastTs)}</span>
-										</div>
-										<div class="timeline-progress-row">
-											<div class="progress-bar">
-												<div
-													class="progress-fill"
-													style:width={pct + '%'}
-													style:background={pct === 100 ? 'var(--completed)' : 'var(--accent)'}
-												></div>
-											</div>
-											<span
-												class="timeline-completion"
-												style:color={pct === 100 ? 'var(--completed)' : 'var(--accent)'}
-												>{pct}%</span
-											>
-										</div>
-										{#if remainingHours !== null}
-											{@render remainingTimeBadge(remainingHours, true)}
+								{/if}
+								<div class="inline-preview-scrim" aria-hidden="true"></div>
+
+								<button
+									type="button"
+									class="inline-preview-close"
+									aria-label={$i18n.t('button.close')}
+									title={$i18n.t('button.close')}
+									onclick={() => (expandedGameId = null)}
+								>
+									<svg
+										width="14"
+										height="14"
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="2.2"
+										stroke-linecap="round"
+										aria-hidden="true"
+									>
+										<line x1="18" y1="6" x2="6" y2="18" />
+										<line x1="6" y1="6" x2="18" y2="18" />
+									</svg>
+								</button>
+
+								<div class="inline-preview-content">
+									<div class="inline-preview-cover">
+										{#if expCover}
+											<img
+												src={expCover}
+												alt={expandedGame.name || expandedGame.id}
+												decoding="async"
+												onerror={() => markFailedArtwork(expCover)}
+											/>
+										{:else}
+											<span class="inline-preview-fallback" aria-hidden="true">
+												{getMonogram(expandedGame.name || expandedGame.id)}
+											</span>
 										{/if}
 									</div>
-									<div class="timeline-actions">
-										<button
-											class="action-btn theme-btn"
-											class:active={$settings.dynamicTheme && $selectedGameId === game.id}
-											onclick={(e) => {
-												e.stopPropagation();
-												applyGameTheme(game.id);
-											}}
-											title={$i18n.t('games.action.useAsTheme')}
-											aria-label={$i18n.t('games.action.useAsTheme')}
-										>
-											<svg
-												width="14"
-												height="14"
-												viewBox="0 0 24 24"
-												fill="none"
-												stroke="currentColor"
-												stroke-width="2"
-												stroke-linecap="round"
-												stroke-linejoin="round"
-												aria-hidden="true"
-											>
-												<circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
-												<circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
-												<circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
-												<circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
-												<path
-													d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"
-												/>
-											</svg>
-										</button>
-										<button
-											class="action-btn fav-btn"
-											class:favorited={game.is_favorite}
-											onclick={(e) => {
-												e.stopPropagation();
-												toggleGameFavorite(game.id);
-											}}
-											title={$i18n.t(
-												game.is_favorite
-													? 'games.action.removeFavorite'
-													: 'games.action.addFavorite'
-											)}
-											aria-label={$i18n.t(
-												game.is_favorite
-													? 'games.action.removeFavorite'
-													: 'games.action.addFavorite'
-											)}
-										>
-											<svg
-												width="14"
-												height="14"
-												viewBox="0 0 24 24"
-												fill={game.is_favorite ? 'currentColor' : 'none'}
-												stroke="currentColor"
-												stroke-width="2"
-												stroke-linecap="round"
-												stroke-linejoin="round"
-												aria-hidden="true"
-											>
-												<path
-													d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
-												/>
-											</svg>
-										</button>
-										<button
-											class="action-btn open-btn"
-											onclick={(e) => {
-												e.stopPropagation();
-												openGame(game.id);
-											}}
-											title={$i18n.t('games.action.openGame')}
-											aria-label={$i18n.t('games.action.openGame')}
-										>
-											<svg
-												width="14"
-												height="14"
-												viewBox="0 0 24 24"
-												fill="none"
-												stroke="currentColor"
-												stroke-width="2"
-												stroke-linecap="round"
-												stroke-linejoin="round"
-												aria-hidden="true"
-											>
-												<line x1="5" y1="12" x2="19" y2="12" />
-												<polyline points="12 5 19 12 12 19" />
-											</svg>
-										</button>
+
+									<div class="inline-preview-main">
+										<div class="inline-preview-heading">
+											<h3 class="inline-preview-title">
+												{expandedGame.name || expandedGame.id}
+											</h3>
+											<div class="inline-preview-pills">
+												<span class="inline-pill">{getGamePlatformLabel(expandedGame)}</span>
+												{#if expandedGame.tags && expandedGame.tags.length > 0}
+													{#each expandedGame.tags.slice(0, 4) as tag (tag)}
+														<span class="inline-pill is-tag">{tag}</span>
+													{/each}
+												{/if}
+											</div>
+										</div>
+
+										<div class="inline-preview-progress">
+											<div class="inline-progress-track" aria-hidden="true">
+												<div
+													class="inline-progress-fill"
+													class:is-gold={expGold}
+													style:width="{expPct}%"
+													style:min-width={expPct > 0 ? '5px' : '0'}
+												></div>
+											</div>
+											<span class="inline-progress-label tabular-nums" class:is-gold={expGold}>
+												{expStats?.unlockedDisplay ?? 0}/{expStats?.totalDisplay ?? 0} · {Math.round(
+													expPct
+												)}%
+											</span>
+										</div>
+
+										<div class="inline-preview-footer">
+											<div class="inline-preview-stats tabular-nums">
+												<span class="inline-stat">
+													<span class="inline-stat-label">{$i18n.t('game.playtime')}</span>
+													<span class="inline-stat-val">{expPlaytime}</span>
+												</span>
+												{#if expRemaining}
+													<span class="inline-stat">
+														<span class="inline-stat-label">{$i18n.t('game.hltbRemaining')}</span>
+														<span class="inline-stat-val">~{expRemaining}</span>
+													</span>
+												{/if}
+											</div>
+
+											<div class="inline-preview-actions">
+												<button
+													type="button"
+													class="hero-cta-primary"
+													onclick={() => openGame(expandedGame.id)}
+												>
+													<span>{$i18n.t('hero.viewGame')}</span>
+													<svg
+														width="15"
+														height="15"
+														viewBox="0 0 24 24"
+														fill="none"
+														stroke="currentColor"
+														stroke-width="2.2"
+														stroke-linecap="round"
+														stroke-linejoin="round"
+														aria-hidden="true"
+													>
+														<line x1="5" y1="12" x2="19" y2="12" />
+														<polyline points="12 5 19 12 12 19" />
+													</svg>
+												</button>
+
+												<button
+													type="button"
+													class="hero-icon-btn"
+													class:is-favorited={expandedGame.is_favorite}
+													aria-pressed={expandedGame.is_favorite}
+													aria-label={$i18n.t(
+														expandedGame.is_favorite
+															? 'games.action.removeFavorite'
+															: 'games.action.addFavorite'
+													)}
+													title={$i18n.t(
+														expandedGame.is_favorite
+															? 'games.action.removeFavorite'
+															: 'games.action.addFavorite'
+													)}
+													onclick={() => void toggleGameFavorite(expandedGame.id)}
+												>
+													<svg
+														width="16"
+														height="16"
+														viewBox="0 0 24 24"
+														fill={expandedGame.is_favorite ? 'currentColor' : 'none'}
+														stroke="currentColor"
+														stroke-width="2"
+														stroke-linecap="round"
+														stroke-linejoin="round"
+														aria-hidden="true"
+													>
+														<path
+															d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
+														/>
+													</svg>
+												</button>
+											</div>
+										</div>
 									</div>
 								</div>
 							</div>
-						{/each}
-					</div>
-				</div>
-			{/each}
-		</div>
-	{/if}
+						{/key}
+					{/if}
+				{/each}
+			</div>
+			{#if hasMoreGames}
+				<div class="load-more-sentinel" aria-hidden="true" use:observeLoadMore></div>
+			{/if}
+		{:else}
+			<div class="games-list" role="list">
+				{#each visibleGames as game, idx (game.id)}
+					{@const stats = gameStatsMap.get(game.id)}
+					{@const pct = stats?.completionPct ?? 0}
+					{@const isPlatinum = stats?.isPlatinum ?? false}
+					{@const coverUrl = getListCoverUrl(game)}
+					{@const isExpanded = idx >= 1 && expandedGameId === game.id}
+					<button
+						type="button"
+						class="list-row"
+						class:is-selected={previewGame?.id === game.id}
+						class:is-completed={isPlatinum}
+						aria-pressed={previewGame?.id === game.id}
+						onclick={() => selectPreview(game.id, idx)}
+						ondblclick={() => openGame(game.id)}
+					>
+						<div class="list-cover">
+							{#if coverUrl}
+								<img
+									src={coverUrl}
+									alt={game.name || game.id}
+									loading="lazy"
+									decoding="async"
+									onerror={() => markFailedArtwork(coverUrl)}
+								/>
+							{:else}
+								<span class="list-cover-fallback" aria-hidden="true">
+									{getMonogram(game.name || game.id)}
+								</span>
+							{/if}
+						</div>
+
+						<div class="list-title-col">
+							<span class="list-title">{game.name || game.id}</span>
+						</div>
+
+						<span class="list-platform">{getGamePlatformLabel(game)}</span>
+
+						<div class="list-progress">
+							<div class="list-progress-track" aria-hidden="true">
+								<div
+									class="list-progress-fill"
+									class:is-gold={isPlatinum || pct >= 100}
+									style:width="{isPlatinum ? 100 : pct}%"
+									style:min-width={(isPlatinum ? 100 : pct) > 0 ? '5px' : '0'}
+								></div>
+							</div>
+							<span class="list-pct tabular-nums" class:is-gold={isPlatinum || pct >= 100}>
+								{Math.round(isPlatinum ? 100 : pct)}%
+							</span>
+						</div>
+
+						<span class="list-date tabular-nums">
+							{formatDate(stats?.lastUnlockedTs ?? 0)}
+						</span>
+					</button>
+
+					{#if isExpanded}
+						{@const listPct = isPlatinum ? 100 : pct}
+						{@const listGold = Boolean(isPlatinum || listPct >= 100)}
+						{@const listPlaytime =
+							(game.playtime_seconds ?? 0) > 0
+								? formatPlaytime(game.playtime_seconds)
+								: $i18n.t('games.neverPlayed')}
+						{@const listRemHours = getRemainingHours(game, isPlatinum)}
+						{@const listRemaining =
+							listRemHours != null ? formatRemainingTimeHours(listRemHours) : null}
+						{#key game.id}
+							<div
+								class="inline-list-preview"
+								bind:this={inlinePreviewEl}
+								role="region"
+								aria-label={game.name || game.id}
+							>
+								<div class="inline-list-meta">
+									<div class="inline-preview-pills">
+										<span class="inline-pill">{getGamePlatformLabel(game)}</span>
+										<span class="inline-pill tabular-nums">{listPlaytime}</span>
+										{#if listRemaining}
+											<span class="inline-pill tabular-nums">~{listRemaining}</span>
+										{/if}
+									</div>
+									<div class="inline-preview-progress is-compact">
+										<div class="inline-progress-track" aria-hidden="true">
+											<div
+												class="inline-progress-fill"
+												class:is-gold={listGold}
+												style:width="{listPct}%"
+												style:min-width={listPct > 0 ? '5px' : '0'}
+											></div>
+										</div>
+										<span class="inline-progress-label tabular-nums" class:is-gold={listGold}>
+											{stats?.unlockedDisplay ?? 0}/{stats?.totalDisplay ?? 0} · {Math.round(
+												listPct
+											)}%
+										</span>
+									</div>
+								</div>
+
+								<div class="inline-preview-actions">
+									<button
+										type="button"
+										class="hero-cta-primary is-sm"
+										onclick={() => openGame(game.id)}
+									>
+										<span>{$i18n.t('hero.viewGame')}</span>
+										<svg
+											width="14"
+											height="14"
+											viewBox="0 0 24 24"
+											fill="none"
+											stroke="currentColor"
+											stroke-width="2.2"
+											stroke-linecap="round"
+											stroke-linejoin="round"
+											aria-hidden="true"
+										>
+											<line x1="5" y1="12" x2="19" y2="12" />
+											<polyline points="12 5 19 12 12 19" />
+										</svg>
+									</button>
+
+									<button
+										type="button"
+										class="hero-icon-btn is-sm"
+										class:is-favorited={game.is_favorite}
+										aria-pressed={game.is_favorite}
+										aria-label={$i18n.t(
+											game.is_favorite ? 'games.action.removeFavorite' : 'games.action.addFavorite'
+										)}
+										title={$i18n.t(
+											game.is_favorite ? 'games.action.removeFavorite' : 'games.action.addFavorite'
+										)}
+										onclick={() => void toggleGameFavorite(game.id)}
+									>
+										<svg
+											width="15"
+											height="15"
+											viewBox="0 0 24 24"
+											fill={game.is_favorite ? 'currentColor' : 'none'}
+											stroke="currentColor"
+											stroke-width="2"
+											stroke-linecap="round"
+											stroke-linejoin="round"
+											aria-hidden="true"
+										>
+											<path
+												d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
+											/>
+										</svg>
+									</button>
+
+									<button
+										type="button"
+										class="inline-list-close"
+										aria-label={$i18n.t('button.close')}
+										title={$i18n.t('button.close')}
+										onclick={() => (expandedGameId = null)}
+									>
+										<svg
+											width="13"
+											height="13"
+											viewBox="0 0 24 24"
+											fill="none"
+											stroke="currentColor"
+											stroke-width="2.2"
+											stroke-linecap="round"
+											aria-hidden="true"
+										>
+											<line x1="18" y1="6" x2="6" y2="18" />
+											<line x1="6" y1="6" x2="18" y2="18" />
+										</svg>
+									</button>
+								</div>
+							</div>
+						{/key}
+					{/if}
+				{/each}
+			</div>
+			{#if hasMoreGames}
+				<div class="load-more-sentinel" aria-hidden="true" use:observeLoadMore></div>
+			{/if}
+		{/if}
+	</div>
 </main>
 
+{#if artworkModalOpen && previewGame && ArtworkModalComp}
+	<ArtworkModalComp game={previewGame} onclose={() => (artworkModalOpen = false)} />
+{/if}
+
 <style>
-	.games-page {
+	.library-page {
 		display: flex;
 		flex-direction: column;
-		height: 100%;
-		overflow: hidden;
-		padding: 16px;
-	}
-
-	.controls {
-		display: flex;
-		gap: 12px;
-		margin-bottom: 16px;
-		flex-wrap: wrap;
-		align-items: center;
-	}
-
-	.search-box {
-		flex: 1;
-		min-width: 250px;
-	}
-
-	.search-wrapper {
-		position: relative;
-		display: flex;
-		align-items: center;
-	}
-
-	.search-input {
 		width: 100%;
-		padding: 8px 12px;
-		padding-right: 32px;
-		background: var(--surface-1);
-		border: 1px solid var(--border-soft);
-		border-radius: 8px;
-		color: var(--text-primary);
-		font-size: 14px;
+		flex: 1 0 auto;
+		background: var(--bg-base);
 	}
 
-	.clear-search {
-		position: absolute;
-		right: 8px;
-		background: none;
+	/* ── Hero Actions & Empty State ── */
+	.hero-cta-primary {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		height: 40px;
+		padding: 0 20px;
+		border-radius: var(--radius-pill);
 		border: none;
-		color: var(--text-muted);
-		cursor: pointer;
-		font-size: 18px;
-		padding: 0 4px;
-	}
-
-	.clear-search:hover {
-		color: var(--text-primary);
-	}
-
-	.filter-group {
-		display: flex;
-		gap: 12px;
-		flex-wrap: wrap;
-		align-items: flex-end;
-	}
-
-	.filter-item {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-	}
-
-	.filter-item label {
-		font-size: 11px;
-		font-weight: 600;
-		color: var(--text-muted);
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
-	}
-
-	.filter-select {
-		padding: 8px 12px;
-		background: var(--surface-1);
-		border: 1px solid var(--border-soft);
-		border-radius: 8px;
-		color: var(--text-primary);
-		font-size: 13px;
-		cursor: pointer;
-		min-width: 120px;
-	}
-
-	.sort-controls {
-		display: flex;
-		gap: 4px;
-	}
-
-	.sort-order-btn {
-		width: 36px;
-		height: 36px;
-		background: var(--surface-1);
-		border: 1px solid var(--border-soft);
-		border-radius: 8px;
-		color: var(--text-primary);
-		cursor: pointer;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		font-weight: bold;
-	}
-
-	.reset-btn {
-		padding: 8px 16px;
-		background: var(--surface-2);
-		border: 1px solid var(--border-soft);
-		border-radius: 8px;
-		color: var(--text-secondary);
-		font-size: 13px;
-		cursor: pointer;
-		transition: all 0.2s;
-		height: 36px;
-	}
-
-	.reset-btn:hover {
-		background: var(--surface-3);
-		color: var(--accent);
-		border-color: var(--accent);
-	}
-
-	.auto-group-btn {
-		padding: 8px 14px;
-		background: color-mix(in srgb, var(--accent) 12%, transparent);
-		border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
-		border-radius: 8px;
-		color: var(--accent);
-		font-size: 13px;
+		background: var(--active-bg);
+		color: var(--active-text);
+		font-size: 13.5px;
 		font-weight: 600;
 		cursor: pointer;
-		transition: all 0.2s;
-		display: flex;
-		align-items: center;
+		white-space: nowrap;
+		transition:
+			opacity var(--dur-fast) var(--ease-out),
+			transform var(--dur-fast) var(--ease-out),
+			box-shadow var(--dur-fast) var(--ease-out);
+	}
+
+	.hero-cta-primary.is-sm {
+		height: 34px;
+		padding: 0 15px;
+		font-size: 12.5px;
 		gap: 6px;
-		height: 36px;
 	}
 
-	.results-info {
-		font-size: 12px;
-		color: var(--text-muted);
-		margin-bottom: 12px;
-		font-variant-numeric: tabular-nums;
+	.hero-cta-primary svg {
+		transition: transform var(--dur-fast) var(--ease-out);
 	}
 
-	.auto-group-btn:hover {
-		background: color-mix(in srgb, var(--accent) 20%, transparent);
-		border-color: var(--accent);
+	.hero-cta-primary:hover {
+		opacity: 0.92;
 		transform: translateY(-1px);
 	}
 
-	.view-modes {
-		display: flex;
-		gap: 4px;
-		background: var(--surface-2);
-		padding: 4px;
-		border-radius: 8px;
+	.hero-cta-primary:hover svg {
+		transform: translateX(3px);
 	}
 
-	.view-btn {
-		width: 32px;
-		height: 32px;
-		border: none;
-		background: transparent;
+	.hero-cta-primary:active {
+		transform: translateY(0) scale(0.98);
+	}
+
+	.hero-icon-btn {
+		width: 40px;
+		height: 40px;
+		border-radius: 50%;
+		border: 1px solid var(--border-subtle);
+		background: var(--bg-floating);
+		backdrop-filter: blur(16px);
+		-webkit-backdrop-filter: blur(16px);
 		color: var(--text-secondary);
-		cursor: pointer;
-		border-radius: 7px;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		transition: all 0.2s;
+		cursor: pointer;
+		transition:
+			color var(--dur-fast) var(--ease-out),
+			background var(--dur-fast) var(--ease-out),
+			border-color var(--dur-fast) var(--ease-out),
+			transform var(--dur-fast) var(--ease-out);
+	}
+
+	.hero-icon-btn.is-sm {
+		width: 34px;
+		height: 34px;
+	}
+
+	.hero-icon-btn:hover {
+		color: var(--text-primary);
+		border-color: var(--border-hover);
+		background: var(--bg-surface-elevated);
+		transform: translateY(-1px);
+	}
+
+	.hero-icon-btn.is-favorited,
+	.hero-icon-btn.is-favorited:hover {
+		color: var(--accent);
+		border-color: var(--accent-border);
+		background: var(--accent-soft);
+	}
+
+	.empty-hero {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		max-width: 520px;
+	}
+
+	.empty-hero-title {
+		font-size: clamp(28px, 3.6vw, 42px);
+		font-weight: 800;
+		letter-spacing: -0.03em;
+		color: var(--text-primary);
+		margin: 0;
+	}
+
+	.empty-hero-desc {
+		font-size: 14px;
+		color: var(--text-secondary);
+		margin: 0;
+	}
+
+	.empty-hero-actions {
+		margin-top: 8px;
+		display: flex;
+		gap: 10px;
+	}
+
+	/* ── Main Library Container ── */
+	.library-body {
+		width: 100%;
+		max-width: var(--page-max);
+		margin: 0 auto;
+		padding: 6px var(--page-gutter) 48px;
+		display: flex;
+		flex-direction: column;
+		gap: 20px;
+	}
+
+	/* ── Controls & Filter Bar ── */
+	.controls-section {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+	}
+
+	.filter-bar {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		flex-wrap: wrap;
+	}
+
+	.filter-bar-left {
+		display: flex;
+		align-items: center;
+		min-width: 0;
+		max-width: 100%;
+	}
+
+	.filter-bar-right {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		flex-wrap: wrap;
+		min-width: 0;
+	}
+
+	.search-field {
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+		height: 38px;
+		width: 210px;
+		border-radius: var(--radius-pill);
+		background: var(--bg-surface);
+		border: 1px solid var(--border-subtle);
+		padding: 0 12px;
+		gap: 8px;
+		transition: border-color 0.16s var(--ease-out);
+	}
+
+	.search-field:focus-within {
+		border-color: var(--border-hover);
+	}
+
+	.search-icon {
+		color: var(--text-muted);
+		flex-shrink: 0;
+	}
+
+	.search-input {
+		flex: 1;
+		min-width: 0;
+		border: none;
+		background: transparent;
+		color: var(--text-primary);
+		font-size: 12.5px;
+		outline: none;
+	}
+
+	.search-input::placeholder {
+		color: var(--text-muted);
+	}
+
+	.search-clear {
+		width: 20px;
+		height: 20px;
+		border-radius: 50%;
+		border: none;
+		background: transparent;
+		color: var(--text-muted);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		cursor: pointer;
+		flex-shrink: 0;
+		transition:
+			background 0.14s var(--ease-out),
+			color 0.14s var(--ease-out);
+	}
+
+	.search-clear:hover {
+		background: var(--surface-hover);
+		color: var(--text-primary);
+	}
+
+	.view-switch {
+		display: inline-flex;
+		align-items: center;
+		gap: 2px;
+		padding: 4px;
+		border-radius: var(--radius-pill);
+		background: var(--bg-surface);
+		border: 1px solid var(--border-subtle);
+	}
+
+	.view-btn {
+		width: 28px;
+		height: 28px;
+		border-radius: 50%;
+		border: none;
+		background: transparent;
+		color: var(--text-secondary);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		cursor: pointer;
+		transition:
+			background 0.16s var(--ease-out),
+			color 0.16s var(--ease-out);
+	}
+
+	.view-btn:hover:not(.active) {
+		background: var(--surface-hover);
+		color: var(--text-primary);
 	}
 
 	.view-btn.active {
-		background: var(--surface-1);
-		color: var(--accent);
+		background: var(--active-bg);
+		color: var(--active-text);
 	}
 
-	.games-grid {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-		gap: 20px;
-		overflow-y: auto;
-		flex: 1;
-		padding: 8px 4px;
-		align-content: start;
-		align-items: start;
-	}
-
-	.game-card-container {
+	/* ── Secondary Collections Strip ── */
+	.collections-strip {
 		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
+		flex-wrap: wrap;
 	}
 
-	.game-card {
-		border: 1px solid var(--border-soft);
-		border-radius: 12px;
-		overflow: hidden;
-		background: var(--surface-1);
-		transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+	.auto-group-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		height: 38px;
+		padding: 0 14px;
+		border-radius: var(--radius-pill);
+		border: 1px solid var(--border-subtle);
+		background: var(--bg-surface);
+		color: var(--text-secondary);
+		font-size: 12px;
+		font-weight: 500;
 		cursor: pointer;
+		white-space: nowrap;
+		transition:
+			color 0.16s var(--ease-out),
+			background 0.16s var(--ease-out),
+			border-color 0.16s var(--ease-out);
+	}
+
+	.auto-group-btn:hover:not(:disabled) {
+		color: var(--text-primary);
+		background: var(--bg-surface-elevated);
+		border-color: var(--border-hover);
+	}
+
+	.auto-group-btn:disabled {
+		opacity: 0.55;
+		cursor: wait;
+	}
+
+	.results-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		min-height: 20px;
+	}
+
+	.results-count {
+		font-size: 12px;
+		color: var(--text-muted);
+	}
+
+	.reset-link {
+		border: none;
+		background: transparent;
+		color: var(--text-secondary);
+		font-size: 12px;
+		font-weight: 500;
+		cursor: pointer;
+		padding: 2px 6px;
+		border-radius: var(--radius-sm);
+		transition:
+			color 0.14s var(--ease-out),
+			background 0.14s var(--ease-out);
+	}
+
+	.reset-link:hover {
+		color: var(--text-primary);
+		background: var(--surface-hover);
+	}
+
+	/* ── Empty State ── */
+	.empty-results {
 		display: flex;
 		flex-direction: column;
-		justify-content: space-between;
-		width: 100%;
+		align-items: center;
+		justify-content: center;
+		gap: 14px;
+		padding: 56px 20px;
+		border-radius: var(--radius-lg);
+		background: var(--bg-surface);
+		border: 1px solid var(--border-subtle);
+		text-align: center;
+	}
+
+	.empty-results-text {
+		font-size: 13.5px;
+		color: var(--text-muted);
+		margin: 0;
+	}
+
+	.reset-pill-btn {
+		height: 34px;
+		padding: 0 16px;
+		border-radius: var(--radius-pill);
+		border: 1px solid var(--border-subtle);
+		background: var(--bg-surface-elevated);
+		color: var(--text-primary);
+		font-size: 12.5px;
+		font-weight: 500;
+		cursor: pointer;
+		transition: border-color 0.16s var(--ease-out);
+	}
+
+	.reset-pill-btn:hover {
+		border-color: var(--border-hover);
+	}
+
+	/* ── Grid Mode (2:3 CoverCards) ── */
+	.games-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+		gap: 22px 18px;
+		align-items: start;
+		padding: 8px 6px 20px;
+		margin: -4px -6px 0;
+	}
+
+	@keyframes drawerIn {
+		from {
+			opacity: 0;
+			transform: translateY(-8px) scale(0.99);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
+	}
+
+	/* ── Inline Game Preview Card (Grid Row 2+) ── */
+	.inline-game-preview {
+		grid-column: 1 / -1;
 		position: relative;
-		content-visibility: auto;
-		contain-intrinsic-size: auto 260px;
-	}
-
-	.game-card:hover,
-	.game-card.selected {
-		border-color: var(--accent);
-		background: var(--surface-2);
-		transform: translateY(-4px);
-		box-shadow: var(--shadow-card, 0 8px 24px rgba(0, 0, 0, 0.2));
-	}
-
-	.card-image {
-		width: 100%;
-		aspect-ratio: 16/9;
 		overflow: hidden;
-		background: var(--surface-3);
-		position: relative;
+		border-radius: var(--radius-lg);
+		border: 1px solid var(--accent-border);
+		background: var(--bg-surface);
+		box-shadow: var(--shadow-floating);
+		animation: drawerIn var(--dur-med) var(--ease-out) both;
 	}
 
-	.card-image img {
+	.inline-preview-bg {
+		position: absolute;
+		inset: -16px;
+		width: calc(100% + 32px);
+		height: calc(100% + 32px);
+		object-fit: cover;
+		object-position: center 26%;
+		filter: blur(20px) saturate(1.1);
+		opacity: 0.32;
+		pointer-events: none;
+		user-select: none;
+	}
+
+	:global([data-theme='light']) .inline-preview-bg {
+		opacity: 0.2;
+	}
+
+	.inline-preview-scrim {
+		position: absolute;
+		inset: 0;
+		background: linear-gradient(
+			90deg,
+			var(--bg-surface) 0%,
+			color-mix(in srgb, var(--bg-surface) 88%, transparent) 44%,
+			color-mix(in srgb, var(--bg-surface) 74%, transparent) 100%
+		);
+		pointer-events: none;
+	}
+
+	.inline-preview-close {
+		position: absolute;
+		top: 12px;
+		right: 12px;
+		z-index: 3;
+		width: 30px;
+		height: 30px;
+		border-radius: 50%;
+		border: 1px solid var(--border-subtle);
+		background: var(--bg-floating);
+		backdrop-filter: blur(12px);
+		-webkit-backdrop-filter: blur(12px);
+		color: var(--text-secondary);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		cursor: pointer;
+		transition:
+			color var(--dur-fast) var(--ease-out),
+			background var(--dur-fast) var(--ease-out),
+			border-color var(--dur-fast) var(--ease-out),
+			transform var(--dur-fast) var(--ease-out);
+	}
+
+	.inline-preview-close:hover {
+		color: var(--text-primary);
+		background: var(--bg-surface-elevated);
+		border-color: var(--border-hover);
+		transform: scale(1.06);
+	}
+
+	.inline-preview-content {
+		position: relative;
+		z-index: 2;
+		display: flex;
+		align-items: stretch;
+		gap: 22px;
+		padding: 20px 56px 20px 20px;
+	}
+
+	.inline-preview-cover {
+		width: 108px;
+		aspect-ratio: 2 / 3;
+		border-radius: var(--radius-md);
+		overflow: hidden;
+		background: var(--bg-floating-solid);
+		box-shadow:
+			0 0 0 1px var(--border-hover),
+			var(--shadow-cover);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+	}
+
+	.inline-preview-cover img {
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
+		object-position: center;
+		display: block;
 	}
 
-	.no-image {
+	.inline-preview-fallback {
 		width: 100%;
 		height: 100%;
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		color: var(--text-muted);
-		font-size: 12px;
+		font-size: 26px;
+		font-weight: 800;
+		letter-spacing: -0.04em;
+		color: rgba(255, 255, 255, 0.24);
+		background: linear-gradient(160deg, #2a2a2a 0%, #171717 100%);
 	}
 
-	.card-content {
-		padding: 16px;
+	:global([data-theme='light']) .inline-preview-fallback {
+		color: rgba(24, 24, 27, 0.22);
+		background: linear-gradient(160deg, var(--bg-surface-elevated) 0%, #dcdce0 100%);
+	}
+
+	.inline-preview-main {
+		flex: 1;
+		min-width: 0;
 		display: flex;
 		flex-direction: column;
-		flex: 1;
-		gap: 12px;
+		justify-content: space-between;
+		gap: 14px;
 	}
 
-	.card-title {
-		margin: 0;
-		font-size: 15px;
-		font-weight: 600;
+	.inline-preview-heading {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		min-width: 0;
+	}
+
+	.inline-preview-title {
+		font-size: clamp(18px, 2vw, 24px);
+		font-weight: 700;
+		letter-spacing: -0.02em;
+		line-height: 1.15;
 		color: var(--text-primary);
-		line-height: 1.4;
+		margin: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 		display: -webkit-box;
 		-webkit-line-clamp: 2;
 		line-clamp: 2;
 		-webkit-box-orient: vertical;
-		overflow: hidden;
-		min-height: 42px;
 	}
 
-	.card-progress {
+	.inline-preview-pills {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+
+	.inline-pill {
+		display: inline-flex;
+		align-items: center;
+		height: 24px;
+		padding: 0 10px;
+		border-radius: var(--radius-pill);
+		background: var(--bg-floating);
+		border: 1px solid var(--border-subtle);
+		color: var(--text-secondary);
+		font-size: 11.5px;
+		font-weight: 500;
+		white-space: nowrap;
+	}
+
+	.inline-pill.is-tag {
+		background: color-mix(in srgb, var(--accent) 14%, var(--bg-surface));
+		border-color: var(--accent-border);
+		color: var(--text-primary);
+	}
+
+	.inline-preview-progress {
 		display: flex;
 		align-items: center;
 		gap: 12px;
-		font-size: 12px;
+		max-width: 520px;
+		min-width: 0;
 	}
 
-	.progress-bar {
+	.inline-preview-progress.is-compact {
+		min-width: 180px;
+		max-width: 280px;
 		flex: 1;
-		height: 6px;
-		background: var(--surface-3);
-		border-radius: 3px;
+	}
+
+	.inline-progress-track {
+		flex: 1;
+		height: 5px;
+		border-radius: var(--radius-pill);
+		background: color-mix(in srgb, var(--text-primary) 13%, transparent);
 		overflow: hidden;
 	}
 
-	.progress-fill {
+	.inline-progress-fill {
 		height: 100%;
+		border-radius: var(--radius-pill);
 		background: var(--accent);
-		transition: width 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+		transition: width var(--dur-slow) var(--ease-out);
 	}
 
-	.progress-text {
-		color: var(--accent);
-		font-weight: 700;
-		font-size: 13px;
-		min-width: 35px;
-		text-align: right;
-		font-variant-numeric: tabular-nums;
+	.inline-progress-fill.is-gold {
+		background: var(--gold-bright);
 	}
 
-	.card-remaining-time {
-		display: inline-flex;
-		align-items: center;
-		gap: 5px;
-		align-self: flex-start;
-		max-width: 100%;
-		font-size: 11px;
-		font-weight: 700;
-		font-variant-numeric: tabular-nums;
-		color: var(--accent, #c8a96e);
-		background: color-mix(in srgb, var(--accent, #c8a96e) 14%, transparent);
-		border: 1px solid color-mix(in srgb, var(--accent, #c8a96e) 32%, transparent);
-		padding: 2px 8px;
-		border-radius: 999px;
-		line-height: 1.35;
-	}
-
-	.card-remaining-time svg {
+	.inline-progress-label {
+		font-size: 12.5px;
+		font-weight: 600;
+		color: var(--text-secondary);
+		white-space: nowrap;
 		flex-shrink: 0;
 	}
 
-	.card-remaining-time span {
-		min-width: 0;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
+	.inline-progress-label.is-gold {
+		color: var(--gold-bright);
 	}
 
-	.card-remaining-time.compact {
-		margin-top: 4px;
-		font-size: 10.5px;
-		padding: 1px 7px;
+	:global([data-theme='light']) .inline-progress-label.is-gold {
+		color: var(--gold);
 	}
 
-	.timeline-info .card-remaining-time.compact {
-		margin-top: 0;
-	}
-
-	.card-actions {
+	.inline-preview-footer {
 		display: flex;
-		gap: 8px;
-		margin-top: auto;
+		align-items: flex-end;
+		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 14px;
 	}
 
-	.action-btn {
-		flex: 1;
-		padding: 8px;
-		background: var(--surface-2);
-		border: 1px solid var(--border-soft);
-		border-radius: 6px;
-		color: var(--text-secondary);
-		cursor: pointer;
-		font-size: 14px;
-		transition: all 0.2s;
+	.inline-preview-stats {
 		display: flex;
 		align-items: center;
-		justify-content: center;
+		flex-wrap: wrap;
+		gap: 20px;
 	}
 
-	.action-btn:hover {
-		background: var(--surface-3);
-		color: var(--accent);
-		border-color: var(--accent);
-	}
-
-	.action-btn.theme-btn.active {
-		color: var(--accent);
-		border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-		background: color-mix(in srgb, var(--accent) 14%, transparent);
-	}
-
-	.action-btn.fav-btn.favorited {
-		color: #ff4d4d;
-		border-color: rgba(255, 77, 77, 0.3);
-		background: rgba(255, 77, 77, 0.05);
-	}
-
-	/* List View Styles */
-	.games-list {
+	.inline-stat {
 		display: flex;
 		flex-direction: column;
-		overflow-y: auto;
-		flex: 1;
-		background: var(--surface-1);
-		border-radius: 12px;
-		border: 1px solid var(--border-soft);
+		gap: 2px;
 	}
 
-	.list-header {
-		display: flex;
-		align-items: center;
-		padding: 12px 20px;
-		background: var(--surface-2);
-		border-bottom: 1px solid var(--border-soft);
-		font-size: 11px;
-		font-weight: 700;
-		color: var(--text-muted);
+	.inline-stat-label {
+		font-size: 10px;
+		font-weight: 600;
+		letter-spacing: 0.06em;
 		text-transform: uppercase;
-		letter-spacing: 0.05em;
-		position: sticky;
-		top: 0;
-		z-index: 10;
-	}
-
-	.list-item {
-		display: flex;
-		align-items: center;
-		padding: 12px 20px;
-		border-bottom: 1px solid var(--border-soft);
-		transition: all 0.2s;
-		cursor: pointer;
-		content-visibility: auto;
-		contain-intrinsic-size: 0 72px;
-	}
-
-	.list-item:hover,
-	.list-item.selected {
-		background: var(--surface-2);
-	}
-
-	.list-item.selected {
-		border-left: 3px solid var(--accent);
-		padding-left: 17px;
-	}
-
-	.col-cover {
-		width: 48px;
-		flex-shrink: 0;
-	}
-	.col-name {
-		flex: 3;
-		min-width: 200px;
-		padding: 0 16px;
-	}
-	.col-exe {
-		flex: 2;
-		min-width: 150px;
-		padding: 0 16px;
 		color: var(--text-muted);
-		font-family: monospace;
-		font-size: 12px;
-	}
-	.col-completion {
-		flex: 2;
-		min-width: 150px;
-		padding: 0 16px;
-	}
-	.col-date {
-		flex: 1.5;
-		min-width: 120px;
-		padding: 0 16px;
-		color: var(--text-secondary);
-		font-size: 13px;
-		font-variant-numeric: tabular-nums;
-	}
-	.col-actions {
-		width: 120px;
-		flex-shrink: 0;
-		display: flex;
-		justify-content: flex-end;
 	}
 
-	.list-icon {
-		width: 40px;
-		height: 40px;
-		border-radius: 6px;
-		object-fit: cover;
-		background: var(--surface-3);
-	}
-
-	.list-title {
-		margin: 0;
-		font-size: 14px;
+	.inline-stat-val {
+		font-size: 13.5px;
 		font-weight: 600;
 		color: var(--text-primary);
 	}
 
-	.exe-name {
+	.inline-preview-actions {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		flex-shrink: 0;
+	}
+
+	/* ── List Mode (Minimalist Horizontal Rows) ── */
+	.games-list {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		padding: 4px 6px 16px;
+		margin: -2px -6px 0;
+	}
+
+	.list-row {
+		width: 100%;
+		display: grid;
+		grid-template-columns: 36px minmax(0, 1fr) 120px 180px 110px;
+		align-items: center;
+		gap: 16px;
+		padding: 8px 14px 8px 10px;
+		border-radius: var(--radius-md);
+		border: 1px solid var(--border-subtle);
+		background: var(--bg-surface);
+		color: inherit;
+		text-align: left;
+		cursor: pointer;
+		transition:
+			background var(--dur-fast) var(--ease-out),
+			border-color var(--dur-fast) var(--ease-out),
+			box-shadow var(--dur-fast) var(--ease-out),
+			transform var(--dur-fast) var(--ease-out);
+	}
+
+	.load-more-sentinel {
+		width: 100%;
+		height: 1px;
+		pointer-events: none;
+	}
+
+	.list-row:hover {
+		background: var(--bg-surface-elevated);
+		border-color: var(--border-hover);
+		transform: translateY(-1px);
+	}
+
+	.list-row.is-selected {
+		background: var(--bg-surface-elevated);
+		border-color: var(--accent);
+		box-shadow: 0 0 0 1px var(--accent);
+	}
+
+	.list-row.is-selected.is-completed {
+		border-color: var(--gold);
+		box-shadow: 0 0 0 1px var(--gold);
+	}
+
+	.list-cover {
+		width: 36px;
+		aspect-ratio: 2 / 3;
+		border-radius: 6px;
+		overflow: hidden;
+		background: var(--bg-floating-solid);
+		box-shadow: 0 0 0 1px var(--border-subtle);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+	}
+
+	.list-cover img {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+		object-position: center;
+		display: block;
+	}
+
+	.list-cover-fallback {
+		font-size: 11px;
+		font-weight: 700;
+		color: var(--text-secondary);
+	}
+
+	.list-title-col {
+		min-width: 0;
+		display: flex;
+		align-items: center;
+	}
+
+	.list-title {
+		min-width: 0;
+		font-size: 13.5px;
+		font-weight: 600;
+		color: var(--text-primary);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
-		display: block;
+	}
+
+	.list-platform {
+		font-size: 12px;
+		color: var(--text-muted);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
 	.list-progress {
 		display: flex;
 		align-items: center;
-		gap: 8px;
-		font-size: 12px;
-		color: var(--text-secondary);
-		font-variant-numeric: tabular-nums;
+		gap: 10px;
+		min-width: 0;
 	}
 
-	.list-actions {
-		display: flex;
-		gap: 6px;
-	}
-
-	.list-actions .action-btn {
-		width: 32px;
-		height: 32px;
-		padding: 0;
-		flex: none;
-	}
-
-	/* Timeline View Styles */
-	.games-timeline {
-		display: flex;
-		flex-direction: column;
-		gap: 32px;
-		overflow-y: auto;
+	.list-progress-track {
 		flex: 1;
-		padding: 20px;
-		padding-left: 40px;
-		position: relative;
+		height: 5px;
+		border-radius: var(--radius-pill);
+		background: color-mix(in srgb, var(--text-primary) 13%, transparent);
+		overflow: hidden;
 	}
 
-	.games-timeline::before {
-		content: '';
-		position: absolute;
-		left: 27px;
-		top: 0;
-		bottom: 0;
-		width: 2px;
-		background: linear-gradient(
-			to bottom,
-			transparent,
-			var(--border-soft) 5%,
-			var(--border-soft) 95%,
-			transparent
-		);
-	}
-
-	.timeline-group {
-		display: flex;
-		flex-direction: column;
-		gap: 16px;
-	}
-
-	.timeline-group-header {
-		position: relative;
-		margin-bottom: 8px;
-	}
-
-	.group-label {
-		background: var(--surface-3);
-		color: var(--accent);
-		padding: 4px 12px;
-		border-radius: 20px;
-		font-size: 12px;
-		font-weight: 700;
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
-		border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
-	}
-
-	.timeline-items {
-		display: flex;
-		flex-direction: column;
-		gap: 12px;
-	}
-
-	.timeline-item {
-		display: flex;
-		align-items: flex-start;
-		gap: 20px;
-		position: relative;
-	}
-
-	.timeline-dot {
-		width: 12px;
-		height: 12px;
+	.list-progress-fill {
+		height: 100%;
+		border-radius: var(--radius-pill);
 		background: var(--accent);
-		border-radius: 50%;
-		flex-shrink: 0;
-		margin-top: 24px;
-		z-index: 1;
-		box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
-		position: absolute;
-		left: -20px;
+		transition: width var(--dur-med) var(--ease-out);
 	}
 
-	.timeline-content {
-		flex: 1;
-		display: flex;
-		align-items: center;
-		gap: 16px;
-		padding: 12px 16px;
-		background: var(--surface-1);
-		border: 1px solid var(--border-soft);
-		border-radius: 12px;
-		transition: all 0.2s;
-		cursor: pointer;
+	.list-progress-fill.is-gold {
+		background: var(--gold-bright);
 	}
 
-	.timeline-content:hover,
-	.timeline-item.selected .timeline-content {
-		border-color: var(--accent);
-		background: var(--surface-2);
-		transform: translateX(4px);
-	}
-
-	.timeline-icon {
-		width: 48px;
-		height: 48px;
-		border-radius: 8px;
-		object-fit: cover;
-	}
-
-	.timeline-info {
-		flex: 1;
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-	}
-
-	.timeline-header {
-		display: flex;
-		justify-content: space-between;
-		align-items: baseline;
-	}
-
-	.timeline-title {
-		margin: 0;
-		font-size: 15px;
+	.list-pct {
+		font-size: 12px;
 		font-weight: 600;
-		color: var(--text-primary);
+		color: var(--text-secondary);
+		min-width: 38px;
+		flex-shrink: 0;
+		text-align: right;
 	}
 
-	.timeline-date {
+	.list-pct.is-gold {
+		color: var(--gold-bright);
+	}
+
+	:global([data-theme='light']) .list-pct.is-gold {
+		color: var(--gold);
+	}
+
+	.list-date {
 		font-size: 12px;
 		color: var(--text-muted);
-		font-variant-numeric: tabular-nums;
+		text-align: right;
+		white-space: nowrap;
 	}
 
-	.timeline-progress-row {
+	/* ── Inline List Preview Drawer (List Row 2+) ── */
+	.inline-list-preview {
 		display: flex;
 		align-items: center;
-		gap: 12px;
+		justify-content: space-between;
+		flex-wrap: wrap;
+		gap: 14px;
+		padding: 12px 14px 12px 16px;
+		margin-top: -2px;
+		border-radius: var(--radius-md);
+		border: 1px solid var(--accent-border);
+		background: var(--bg-surface-elevated);
+		box-shadow: var(--shadow-floating);
+		animation: drawerIn var(--dur-med) var(--ease-out) both;
 	}
 
-	.timeline-completion {
-		font-size: 13px;
-		font-weight: 600;
-		color: var(--accent);
-		min-width: 40px;
-		font-variant-numeric: tabular-nums;
-	}
-
-	.timeline-actions {
+	.inline-list-meta {
+		flex: 1;
+		min-width: 240px;
 		display: flex;
-		gap: 6px;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 12px 16px;
 	}
 
-	.timeline-actions .action-btn {
-		width: 36px;
-		height: 36px;
-		padding: 0;
-		flex: none;
+	.inline-list-close {
+		width: 30px;
+		height: 30px;
+		border-radius: 50%;
+		border: 1px solid var(--border-subtle);
+		background: transparent;
+		color: var(--text-secondary);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		cursor: pointer;
+		transition:
+			color var(--dur-fast) var(--ease-out),
+			background var(--dur-fast) var(--ease-out),
+			border-color var(--dur-fast) var(--ease-out);
+	}
+
+	.inline-list-close:hover {
+		color: var(--text-primary);
+		background: var(--surface-hover);
+		border-color: var(--border-hover);
+	}
+
+	@media (prefers-reduced-transparency: reduce) {
+		.hero-icon-btn.is-favorited,
+		.hero-icon-btn.is-favorited:hover {
+			background: color-mix(in srgb, var(--accent) 16%, var(--bg-surface));
+		}
+
+		.inline-preview-bg {
+			opacity: 0.14;
+		}
+
+		:global([data-theme='light']) .inline-preview-bg {
+			opacity: 0.08;
+		}
+
+		.inline-preview-scrim {
+			background: linear-gradient(
+				90deg,
+				var(--bg-surface) 0%,
+				color-mix(in srgb, var(--bg-surface) 94%, transparent) 44%,
+				color-mix(in srgb, var(--bg-surface) 88%, transparent) 100%
+			);
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.inline-game-preview,
+		.inline-list-preview {
+			animation: none;
+		}
+
+		.hero-cta-primary,
+		.hero-cta-primary svg,
+		.hero-icon-btn,
+		.inline-preview-close,
+		.inline-progress-fill,
+		.list-row,
+		.list-progress-fill,
+		.inline-list-close {
+			transition: none;
+		}
+
+		.hero-cta-primary:hover,
+		.hero-cta-primary:hover svg,
+		.hero-cta-primary:active,
+		.hero-icon-btn:hover,
+		.inline-preview-close:hover,
+		.list-row:hover {
+			transform: none;
+		}
+	}
+
+	@media (max-width: 820px) {
+		.search-field {
+			width: 100%;
+		}
+
+		.inline-preview-content {
+			flex-direction: column;
+			padding: 18px;
+		}
+
+		.inline-preview-cover {
+			width: 84px;
+		}
+
+		.list-row {
+			grid-template-columns: 36px minmax(0, 1fr) 130px;
+		}
+
+		.list-platform,
+		.list-date {
+			display: none;
+		}
 	}
 </style>

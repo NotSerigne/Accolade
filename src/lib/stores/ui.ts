@@ -2,6 +2,7 @@
 import { writable } from 'svelte/store';
 
 export const settingsOpen = writable(false);
+export const commandPaletteOpen = writable(false);
 
 export const searchQuery = writable('');
 export const searchDraft = writable('');

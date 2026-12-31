@@ -2,7 +2,8 @@
 	// src/lib/HudTracker.svelte
 	import { i18n } from '$lib/stores/i18n.js';
 	import {
-		getRarityPalette,
+		getRarityCssVar,
+		getRarityTier7,
 		normalizeAchievementTags,
 		formatRemainingTimeHours,
 		type AchievementTagKey
@@ -63,6 +64,7 @@
 	let overallPct = $derived(
 		effectiveTotal > 0 ? Math.min(100, Math.round((effectiveUnlocked / effectiveTotal) * 100)) : 0
 	);
+	let isComplete = $derived(effectiveTotal > 0 && overallPct >= 100);
 
 	function fmt(n: number): string {
 		return Number.isInteger(n) ? String(n) : n.toFixed(1);
@@ -76,13 +78,13 @@
 				? ach.completionpercentage
 				: ach.rarity;
 		if (raw === undefined || raw === null || raw === '') return null;
-		const n = typeof raw === 'number' ? raw : parseFloat(String(raw));
+		const n = typeof raw === 'number' ? raw : parseFloat(String(raw).replace(',', '.'));
 		return Number.isFinite(n) ? n : null;
 	}
 </script>
 
 {#if visible}
-	<div class="hud-tracker" role="status" aria-live="polite">
+	<div class="hud-tracker" class:is-complete={isComplete} role="status" aria-live="polite">
 		<div class="hud-header">
 			<span class="hud-dot" aria-hidden="true"></span>
 			<div class="hud-title-group">
@@ -141,20 +143,22 @@
 					{@const icon = !unlocked && ach.icon_gray ? ach.icon_gray : ach.icon}
 					{@const isPinned = Boolean(ach.pinned) || pinnedSet.has(ach.key.trim().toLowerCase())}
 					{@const rarityPct = getRarityPct(ach)}
-					{@const palette = rarityPct !== null ? getRarityPalette(rarityPct) : null}
+					{@const rarityColor =
+						rarityPct !== null ? getRarityCssVar(getRarityTier7(rarityPct)) : null}
 					{@const achTags = normalizeAchievementTags(ach.tags)}
+					{@const noteText = ach.note?.trim() ?? ''}
 					<div class="ach-row" class:done={unlocked}>
 						{#if icon}
 							<img class="hud-icon" src={icon} alt="" loading="lazy" decoding="async" />
 						{:else}
 							<div class="hud-icon placeholder">
 								<svg
-									width="16"
-									height="16"
+									width="15"
+									height="15"
 									viewBox="0 0 24 24"
 									fill="none"
 									stroke="currentColor"
-									stroke-width="2"
+									stroke-width="1.8"
 									stroke-linecap="round"
 									stroke-linejoin="round"
 									aria-hidden="true"
@@ -193,14 +197,11 @@
 											</svg>
 										</span>
 									{/if}
-									{#if rarityPct !== null && rarityPct < 100 && palette}
-										<span
-											class="hud-rarity-pill tabular-nums"
-											style:color={palette.color}
-											style:background={palette.bg}
-											style:border-color={palette.border}
-										>
-											{rarityPct.toFixed(1)}%
+									{#if rarityPct !== null && rarityPct < 100 && rarityColor}
+										<span class="hud-rarity tabular-nums">
+											<span class="hud-rarity-dot" style:background={rarityColor} aria-hidden="true"
+											></span>
+											<span>{rarityPct.toFixed(1)}%</span>
 										</span>
 									{/if}
 									{#if unlocked}
@@ -242,8 +243,8 @@
 									{/each}
 								</div>
 							{/if}
-							{#if ach.note?.trim()}
-								<div class="hud-note" title={ach.note.trim()}>
+							{#if noteText}
+								<div class="hud-note" title={noteText}>
 									<svg
 										class="hud-note-icon"
 										viewBox="0 0 16 16"
@@ -260,7 +261,7 @@
 										<path d="M10 2.5V6h3.5" />
 										<path d="M5.5 8.5h5M5.5 11h3.5" />
 									</svg>
-									<span class="hud-note-text">{ach.note.trim()}</span>
+									<span class="hud-note-text">{noteText}</span>
 								</div>
 							{/if}
 							{#if hasProg && !unlocked}
@@ -283,44 +284,32 @@
 			-apple-system,
 			BlinkMacSystemFont,
 			'SF Pro Display',
+			'SF Pro Text',
 			'Segoe UI',
 			system-ui,
 			sans-serif;
 		-webkit-font-smoothing: antialiased;
-		width: 340px;
+		-moz-osx-font-smoothing: grayscale;
+		font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+		width: 348px;
 		max-width: calc(100% - 16px);
 		margin: 8px;
-		background: linear-gradient(165deg, rgba(18, 22, 32, 0.88) 0%, rgba(10, 13, 20, 0.94) 100%);
-		backdrop-filter: blur(24px) saturate(180%);
-		-webkit-backdrop-filter: blur(24px) saturate(180%);
-		border: 1px solid rgba(255, 255, 255, 0.12);
-		border-radius: 18px;
+		background: color-mix(in srgb, var(--bg-floating-solid) 88%, transparent);
+		backdrop-filter: blur(20px) saturate(135%);
+		-webkit-backdrop-filter: blur(20px) saturate(135%);
+		border: 1px solid var(--border-hover);
+		border-radius: var(--radius-lg);
 		padding: 12px 14px;
-		color: #f5f5f7;
-		box-shadow:
-			inset 0 1px 0 rgba(255, 255, 255, 0.14),
-			0 20px 48px rgba(0, 0, 0, 0.56);
+		color: var(--text-primary);
+		box-shadow: var(--shadow-modal);
 		pointer-events: none;
-		animation: hudSpringIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+		animation: hudEnter var(--dur-slow) var(--ease-out) forwards;
 	}
 
-	:global([data-theme='light']) .hud-tracker {
-		background: linear-gradient(
-			165deg,
-			rgba(255, 255, 255, 0.88) 0%,
-			rgba(241, 245, 249, 0.94) 100%
-		);
-		border: 1px solid rgba(15, 23, 42, 0.12);
-		color: #101828;
-		box-shadow:
-			inset 0 1px 0 rgba(255, 255, 255, 0.9),
-			0 18px 40px rgba(15, 23, 42, 0.18);
-	}
-
-	@keyframes hudSpringIn {
+	@keyframes hudEnter {
 		0% {
 			opacity: 0;
-			transform: translateY(-8px) scale(0.96);
+			transform: translateY(-6px) scale(0.975);
 		}
 		100% {
 			opacity: 1;
@@ -337,19 +326,19 @@
 		align-items: center;
 		gap: 9px;
 		padding-bottom: 10px;
-		border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-	}
-
-	:global([data-theme='light']) .hud-header {
-		border-bottom-color: rgba(15, 23, 42, 0.08);
+		border-bottom: 1px solid var(--border-subtle);
 	}
 
 	.hud-dot {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: var(--accent, #c8a96e);
+		width: 6px;
+		height: 6px;
+		border-radius: var(--radius-pill);
+		background: var(--accent);
 		flex-shrink: 0;
+	}
+
+	.hud-tracker.is-complete .hud-dot {
+		background: var(--gold);
 	}
 
 	.hud-title-group {
@@ -361,31 +350,34 @@
 	}
 
 	.hud-subtitle {
-		font-size: 9.5px;
-		font-weight: 700;
+		font-size: 10px;
+		font-weight: 600;
 		letter-spacing: 0.08em;
 		text-transform: uppercase;
-		color: var(--accent, #c8a96e);
+		color: var(--text-muted);
+		line-height: 1.25;
 	}
 
 	.hud-title {
-		font-size: 13px;
-		font-weight: 700;
+		font-size: 13.5px;
+		font-weight: 600;
 		letter-spacing: -0.01em;
-		color: inherit;
+		color: var(--text-primary);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
+		line-height: 1.3;
 	}
 
 	.hud-count {
-		background: color-mix(in srgb, var(--accent, #c8a96e) 18%, transparent);
-		border: 1px solid color-mix(in srgb, var(--accent, #c8a96e) 35%, transparent);
-		color: var(--accent, #c8a96e);
-		padding: 3px 8px;
-		border-radius: 999px;
+		background: var(--bg-surface-elevated);
+		border: 1px solid var(--border-subtle);
+		color: var(--text-primary);
+		padding: 2px 8px;
+		border-radius: var(--radius-pill);
 		font-size: 11px;
-		font-weight: 700;
+		font-weight: 600;
+		line-height: 1.4;
 		flex-shrink: 0;
 	}
 
@@ -393,39 +385,33 @@
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		margin: 10px 0 12px;
+		margin: 10px 0;
 	}
 
 	.hud-progress-track {
 		flex: 1;
-		height: 6px;
-		border-radius: 999px;
-		background: rgba(255, 255, 255, 0.1);
+		height: 4px;
+		border-radius: var(--radius-pill);
+		background: color-mix(in srgb, var(--text-primary) 12%, transparent);
 		overflow: hidden;
-		box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
-	}
-
-	:global([data-theme='light']) .hud-progress-track {
-		background: rgba(15, 23, 42, 0.1);
-		box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.08);
 	}
 
 	.hud-progress-fill {
 		height: 100%;
-		border-radius: 999px;
-		background: linear-gradient(
-			90deg,
-			var(--accent, #c8a96e),
-			color-mix(in srgb, var(--accent, #c8a96e) 70%, #fff)
-		);
-		transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+		border-radius: var(--radius-pill);
+		background: var(--accent);
+		transition: width var(--dur-slow) var(--ease-out);
+	}
+
+	.hud-tracker.is-complete .hud-progress-fill {
+		background: var(--gold);
 	}
 
 	.hud-progress-pct {
 		font-size: 11px;
-		font-weight: 700;
-		color: var(--accent, #c8a96e);
-		min-width: 34px;
+		font-weight: 600;
+		color: var(--text-secondary);
+		min-width: 32px;
 		text-align: right;
 	}
 
@@ -434,78 +420,61 @@
 		align-items: center;
 		gap: 5px;
 		max-width: 100%;
-		margin: -4px 0 10px;
+		margin: -2px 0 10px;
 		padding: 2px 8px;
-		border-radius: 999px;
-		font-size: 10.5px;
-		font-weight: 700;
-		color: var(--accent, #c8a96e);
-		background: color-mix(in srgb, var(--accent, #c8a96e) 14%, transparent);
-		border: 1px solid color-mix(in srgb, var(--accent, #c8a96e) 32%, transparent);
+		border-radius: var(--radius-pill);
+		font-size: 11px;
+		font-weight: 500;
+		color: var(--text-secondary);
+		background: var(--bg-surface);
+		border: 1px solid var(--border-subtle);
 		line-height: 1.35;
 	}
 
 	.hud-time-icon {
+		color: var(--text-muted);
 		flex-shrink: 0;
-	}
-
-	:global([data-theme='light']) .hud-remaining-time {
-		color: color-mix(in srgb, var(--accent, #c8a96e) 78%, #0f172a);
-		background: color-mix(in srgb, var(--accent, #c8a96e) 16%, transparent);
 	}
 
 	.hud-empty {
 		font-size: 12px;
-		color: rgba(255, 255, 255, 0.6);
+		color: var(--text-secondary);
 		padding: 6px 2px;
-	}
-
-	:global([data-theme='light']) .hud-empty {
-		color: #64748b;
 	}
 
 	.hud-list {
 		display: flex;
 		flex-direction: column;
-		gap: 7px;
+		gap: 6px;
 	}
 
 	.ach-row {
 		display: flex;
-		align-items: center;
+		align-items: flex-start;
 		gap: 10px;
-		padding: 7px 9px;
-		border-radius: 12px;
-		background: rgba(255, 255, 255, 0.04);
-		border: 1px solid rgba(255, 255, 255, 0.06);
-	}
-
-	:global([data-theme='light']) .ach-row {
-		background: rgba(15, 23, 42, 0.04);
-		border-color: rgba(15, 23, 42, 0.06);
+		padding: 8px 10px;
+		border-radius: var(--radius-md);
+		background: var(--bg-surface);
+		border: 1px solid var(--border-subtle);
 	}
 
 	.ach-row.done {
-		opacity: 0.62;
+		opacity: 0.65;
 	}
 
 	.hud-icon {
 		width: 34px;
 		height: 34px;
-		border-radius: 10px;
+		border-radius: var(--radius-sm);
 		object-fit: cover;
-		background: rgba(255, 255, 255, 0.08);
-		color: var(--accent, #c8a96e);
+		background: var(--bg-floating-solid);
+		border: 1px solid var(--border-subtle);
+		color: var(--text-muted);
 		flex-shrink: 0;
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		border: 1px solid rgba(255, 255, 255, 0.1);
-	}
-
-	:global([data-theme='light']) .hud-icon {
-		background: rgba(15, 23, 42, 0.06);
-		border-color: rgba(15, 23, 42, 0.08);
+		margin-top: 1px;
 	}
 
 	.hud-info {
@@ -521,20 +490,23 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 6px;
+		min-width: 0;
 	}
 
 	.hud-name {
 		font-size: 12px;
-		font-weight: 700;
+		font-weight: 600;
+		color: var(--text-primary);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
+		line-height: 1.35;
 	}
 
 	.hud-badges {
 		display: flex;
 		align-items: center;
-		gap: 4px;
+		gap: 5px;
 		flex-shrink: 0;
 	}
 
@@ -542,52 +514,62 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 18px;
-		height: 18px;
-		border-radius: 6px;
-		color: var(--accent, #c8a96e);
-		background: color-mix(in srgb, var(--accent, #c8a96e) 16%, transparent);
-		border: 1px solid color-mix(in srgb, var(--accent, #c8a96e) 30%, transparent);
+		width: 16px;
+		height: 16px;
+		border-radius: 5px;
+		color: var(--accent);
+		background: var(--accent-soft);
 	}
 
-	.hud-rarity-pill {
-		font-size: 10px;
-		font-weight: 700;
-		padding: 1px 6px;
-		border-radius: 999px;
-		border: 1px solid transparent;
-		line-height: 1.4;
+	.hud-rarity {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		font-size: 10.5px;
+		font-weight: 500;
+		color: var(--text-secondary);
+		line-height: 1.35;
+		white-space: nowrap;
+	}
+
+	.hud-rarity-dot {
+		width: 6px;
+		height: 6px;
+		border-radius: 50%;
+		flex-shrink: 0;
 	}
 
 	.hud-tag {
 		font-size: 10px;
-		font-weight: 700;
-		color: var(--accent, #c8a96e);
-		background: color-mix(in srgb, var(--accent, #c8a96e) 16%, transparent);
+		font-weight: 600;
+		color: var(--accent);
+		background: var(--accent-soft);
+		border: 1px solid var(--accent-border);
 		padding: 1px 6px;
-		border-radius: 6px;
+		border-radius: var(--radius-pill);
+		line-height: 1.35;
 		flex-shrink: 0;
 	}
 
 	.hud-tag.done {
-		color: #3ddc84;
-		background: rgba(61, 220, 132, 0.16);
+		color: var(--status-ok);
+		background: color-mix(in srgb, var(--status-ok) 14%, transparent);
+		border-color: color-mix(in srgb, var(--status-ok) 30%, transparent);
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		padding: 3px 5px;
+		width: 18px;
+		height: 18px;
+		padding: 0;
 	}
 
 	.hud-desc {
-		font-size: 10.5px;
-		color: rgba(255, 255, 255, 0.65);
+		font-size: 11px;
+		color: var(--text-secondary);
+		line-height: 1.35;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
-	}
-
-	:global([data-theme='light']) .hud-desc {
-		color: #475569;
 	}
 
 	.hud-tags-row {
@@ -600,68 +582,35 @@
 	.hud-marker-badge {
 		display: inline-flex;
 		align-items: center;
-		padding: 1px 6px;
-		border-radius: 999px;
-		font-size: 9px;
-		font-weight: 800;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
+		padding: 1px 7px;
+		border-radius: var(--radius-pill);
+		font-size: 10.5px;
+		font-weight: 500;
 		line-height: 1.35;
-		border: 1px solid transparent;
-	}
-
-	.hud-marker-badge[data-tag='missable'] {
-		background: rgba(245, 158, 11, 0.16);
-		border-color: rgba(245, 158, 11, 0.55);
-		color: #fbbf24;
-	}
-
-	.hud-marker-badge[data-tag='multi'] {
-		background: rgba(56, 189, 248, 0.15);
-		border-color: rgba(56, 189, 248, 0.52);
-		color: #38bdf8;
-	}
-
-	.hud-marker-badge[data-tag='ngplus'] {
-		background: rgba(192, 132, 252, 0.15);
-		border-color: rgba(192, 132, 252, 0.52);
-		color: #c084fc;
-	}
-
-	.hud-marker-badge[data-tag='buggy'] {
-		background: rgba(248, 113, 113, 0.15);
-		border-color: rgba(248, 113, 113, 0.52);
-		color: #f87171;
-	}
-
-	:global([data-theme='light']) .hud-marker-badge[data-tag='missable'] {
-		color: #b45309;
-	}
-
-	:global([data-theme='light']) .hud-marker-badge[data-tag='multi'] {
-		color: #0369a1;
-	}
-
-	:global([data-theme='light']) .hud-marker-badge[data-tag='ngplus'] {
-		color: #7e22ce;
-	}
-
-	:global([data-theme='light']) .hud-marker-badge[data-tag='buggy'] {
-		color: #b91c1c;
+		background: var(--bg-floating-solid);
+		color: var(--text-secondary);
 	}
 
 	.hud-note {
-		display: flex;
+		display: inline-flex;
 		align-items: center;
-		gap: 4px;
+		gap: 5px;
+		width: fit-content;
+		max-width: 100%;
+		margin-top: 1px;
+		padding: 2px 7px;
+		border-radius: 6px;
 		font-size: 10.5px;
-		color: #fbbf24;
+		line-height: 1.35;
+		color: var(--text-secondary);
+		background: var(--bg-floating-solid);
 		min-width: 0;
 	}
 
 	.hud-note-icon {
 		width: 11px;
 		height: 11px;
+		color: var(--text-muted);
 		flex-shrink: 0;
 	}
 
@@ -672,29 +621,37 @@
 		text-overflow: ellipsis;
 	}
 
-	:global([data-theme='light']) .hud-note {
-		color: #b45309;
-	}
-
 	.hud-bar {
 		height: 3px;
-		background: rgba(255, 255, 255, 0.1);
-		border-radius: 999px;
+		background: var(--bg-floating-solid);
+		border-radius: var(--radius-pill);
 		overflow: hidden;
 		margin-top: 2px;
 	}
 
-	:global([data-theme='light']) .hud-bar {
-		background: rgba(15, 23, 42, 0.1);
-	}
-
 	.hud-bar-fill {
 		height: 100%;
-		background: linear-gradient(
-			90deg,
-			var(--accent, #c8a96e),
-			color-mix(in srgb, var(--accent, #c8a96e) 70%, #fff)
-		);
-		border-radius: 999px;
+		background: var(--accent);
+		border-radius: var(--radius-pill);
+		transition: width var(--dur-slow) var(--ease-out);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.hud-tracker {
+			animation: none;
+		}
+
+		.hud-progress-fill,
+		.hud-bar-fill {
+			transition: none;
+		}
+	}
+
+	@media (prefers-reduced-transparency: reduce) {
+		.hud-tracker {
+			background: var(--bg-floating-solid);
+			backdrop-filter: none;
+			-webkit-backdrop-filter: none;
+		}
 	}
 </style>

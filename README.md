@@ -14,7 +14,7 @@
 
   _A Windows desktop app that tracks, enriches, and displays your achievements from emulated, cracked, and legitimate games — with real-time overlay notifications, live in-game HUD, playtime tracking, and a modern customizable UI._
 
-  [Download](#-download) • [What's New in v1.5](#-whats-new-in-v15) • [Features](#-features) • [Supported Sources](#-supported-emulators--sources) • [Setup](#-setup) • [Contributing](#-contributing)
+  [Download](#-download) • [What's New in v1.6](#-whats-new-in-v16) • [Features](#-features) • [Supported Sources](#-supported-emulators--sources) • [Setup](#-setup) • [Contributing](#-contributing)
 
 </div>
 
@@ -28,25 +28,32 @@ Head to the [**Releases**](https://github.com/NotSerigne/Accolade/releases/lates
 
 ---
 
-## 🚀 What's New in v1.5
+## 🚀 What's New in v1.6
 
-### 🏆 Platinum Hunter Tools
+- 🎨 **Complete Monochrome UI Redesign & Custom Window Chrome** — New unified minimalist design system (`tokens.css`), frameless custom window top bar, refined command palette (`Ctrl+K`), custom artwork modal, redesigned Home carousel, Library preview, Game page, and unified Progression hub (Overview, Activity, Journal, Objectives, Compare).
+- ⚡ **Startup & Navigation Performance** — Sub-500ms startup and sub-100ms page navigation powered by layered data caching, split per-language locale modules (`en`, `fr`, `de`, `es`, `it`), memoized progression metrics, and optimized Rust backend paths.
+- 🔔 **In-Game Overlay, HUD & Visual Polish** — Redesigned HUD tracker and achievement notifications, restored Steam avatar XP ring, cover progress & hover clipping fixes, rarity glow, fixed overlay positioning and accent color synchronization, refined console skins, and visible default scanned paths in Settings.
+- ⬆️ **Redesigned Auto-Update Experience** — New auto-update notice, non-intrusive topbar reminder pill when dismissed, and an upgraded Settings update card.
+
+<details>
+<summary>Previous release highlights (v1.5, v1.4, v1.3 & v1.2)</summary>
+
+### v1.5
+
+#### 🏆 Platinum Hunter Tools
 - 📝 **Personal Achievement Notes** — Add personal notes to any achievement, visible on the game page and directly inside the in-game HUD tracker.
 - 🏷️ **Hunting Markers & Filters** — Tag achievements (`Missable`, `Multi`, `NG+`, `Buggy`) with remaining-missable counters and dedicated tag filters.
 - ⏳ **Estimated Time Left to 100%** — Cross-references HowLongToBeat (Completionist) durations with your playtime in both the Library (with dedicated sorting) and Objectives page.
 
-### 🔔 In-Game Experience & Notifications
+#### 🔔 In-Game Experience & Notifications
 - 🎨 **5 Customizable Notification Skins** — Choose between **Accolade**, **PS5**, **Xbox 360**, **Steam Deck**, and **Retro 8-bit** overlay styles with an interactive live preview in Settings.
 - 🔊 **Milestone & Platinum Alerts** — Dedicated notifications and configurable sounds for **25% / 50% / 75%** progress milestones and **100% Platinum** completion.
 
-### 📊 Showcase, Journal & Social
+#### 📊 Showcase, Journal & Social
 - 🖼️ **Profile Showcase (Trophy Cabinet)** — Pin up to 3 favorite 100% games and 3 rarest achievements on the Stats page, and export a profile showcase card as PNG.
 - 📅 **Automatic Play Session Log** — Automatically logs gameplay sessions in the Journal alongside a 7-day weekly playtime chart.
 - 🎲 **Backlog Roulette ("What to hunt tonight?")** — Spin the roulette on the Objectives page to pick a started game or a near-unlock achievement.
 - 🤝 **Direct Steam Profile Comparison** — Compare libraries directly via SteamID64, Steam profile URL, or vanity ID (with recent friends history), alongside offline `.json` import.
-
-<details>
-<summary>Previous release highlights (v1.4, v1.3 & v1.2)</summary>
 
 ### v1.4
 

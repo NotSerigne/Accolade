@@ -1,90 +1,79 @@
 <script lang="ts">
 	// src/routes/(app)/+layout.svelte
 	import './layout.css';
-	import Settings from '$lib/Settings.svelte';
-	import { loadSettings, settings } from '$lib/stores/settings.js';
-	import { settingsOpen, watcherActive } from '$lib/stores/ui.js';
+	import TopBar from '$lib/components/TopBar.svelte';
+	import { applyTheme, loadSettings, settings } from '$lib/stores/settings.js';
+	import { commandPaletteOpen, settingsOpen, watcherActive } from '$lib/stores/ui.js';
 	import {
-		getGameHeaderUrl,
 		loadGames,
 		setupAchievementsRealtimeSync,
 		syncSteamMetadata
 	} from '$lib/stores/Games.js';
+	import { warmSecondaryCaches } from '$lib/stores/dataCache.js';
 	import { refreshSteamUser } from '$lib/stores/user.js';
-	import { onMount } from 'svelte';
+	import { onMount, type Component } from 'svelte';
 	import { get } from 'svelte/store';
 	import { listen } from '@tauri-apps/api/event';
 	import { invoke } from '@tauri-apps/api/core';
-	import { goto } from '$app/navigation';
+	import { goto, preloadCode } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import Sidebar from '$lib/Sidebar.svelte';
-	import Topbar from '$lib/Topbar.svelte';
-	import { selectedGame, extractGameThemeColor } from '$lib/stores/selectedGame.js';
 	import { i18n } from '$lib/stores/i18n.js';
+	import { checkForUpdates, updateState, type UpdateStatus } from '$lib/stores/update.js';
 	import { getCurrentWindow } from '@tauri-apps/api/window';
-	import { checkForUpdates } from '$lib/stores/update.js';
-	import UpdateNotice from '$lib/UpdateNotice.svelte';
-	import { calibrateAccentForTheme } from '$lib/utils/achievementHelpers.js';
 
 	let { children } = $props();
 	let isSetupRoute = $derived(page.url.pathname.startsWith('/setup'));
-	let activeThemeColor = $state<string | null>(null);
-	let activeThemeContrast = $state<string>('#111111');
-	let osDark = $state<boolean>(
-		typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: dark)').matches : true
-	);
-	let resolvedTheme = $derived<'dark' | 'light'>(
-		$settings.theme === 'system' ? (osDark ? 'dark' : 'light') : $settings.theme
-	);
-	let selectedBannerUrl = $derived(
-		$selectedGame
-			? $selectedGame.header_image_url ||
-					($selectedGame.steam_id
-						? getGameHeaderUrl($selectedGame)
-						: $selectedGame.background_image_url ||
-							$selectedGame.steamgrid_icon_url ||
-							getGameHeaderUrl($selectedGame))
-			: ''
-	);
+	let contentSlotEl = $state<HTMLDivElement | null>(null);
+
+	let SettingsComponent = $state<Component | null>(null);
+	let settingsLoading = false;
+	let CommandPaletteComponent = $state<Component | null>(null);
+	let paletteLoading = false;
+	let UpdateNoticeComponent = $state<Component | null>(null);
+	let updateNoticeLoading = false;
+
+	function isUpdateNoticeVisible(status: UpdateStatus, dismissed: boolean): boolean {
+		return (
+			!dismissed &&
+			(status === 'available' ||
+				status === 'downloading' ||
+				status === 'ready' ||
+				status === 'error')
+		);
+	}
 
 	$effect(() => {
-		let cancelled = false;
-		const game = $selectedGame;
-		const s = $settings;
-		const themeMode = resolvedTheme;
-
-		if (!s.dynamicTheme || !game) {
-			activeThemeColor = null;
-			activeThemeContrast = themeMode === 'dark' ? '#111111' : '#ffffff';
-			return;
+		void page.url.pathname;
+		if (contentSlotEl) {
+			contentSlotEl.scrollTop = 0;
 		}
+	});
 
-		const imageUrl =
-			game.header_image_url ||
-			(game.steam_id
-				? getGameHeaderUrl(game)
-				: game.background_image_url || game.steamgrid_icon_url || getGameHeaderUrl(game));
-		if (imageUrl) {
-			extractGameThemeColor(imageUrl).then((color) => {
-				if (cancelled) return;
-				if (color) {
-					const calibrated = calibrateAccentForTheme(color, themeMode);
-					activeThemeColor = calibrated.accent;
-					activeThemeContrast = calibrated.text;
-				} else {
-					activeThemeColor = null;
-					activeThemeContrast = themeMode === 'dark' ? '#111111' : '#ffffff';
-				}
-			});
-		} else {
-			activeThemeColor = null;
-			activeThemeContrast = themeMode === 'dark' ? '#111111' : '#ffffff';
+	$effect(() => {
+		if ($settingsOpen && !SettingsComponent && !settingsLoading) {
+			settingsLoading = true;
+			void import('$lib/Settings.svelte')
+				.then((mod) => {
+					SettingsComponent = mod.default;
+				})
+				.finally(() => {
+					settingsLoading = false;
+				});
 		}
+	});
 
-		return () => {
-			cancelled = true;
-		};
+	$effect(() => {
+		if ($commandPaletteOpen && !CommandPaletteComponent && !paletteLoading) {
+			paletteLoading = true;
+			void import('$lib/components/CommandPalette.svelte')
+				.then((mod) => {
+					CommandPaletteComponent = mod.default;
+				})
+				.finally(() => {
+					paletteLoading = false;
+				});
+		}
 	});
 
 	function hasEmptyApiKeys(): boolean {
@@ -92,13 +81,71 @@
 		return !s.steamApiKey.trim() && !s.steamGridDbApiKey.trim();
 	}
 
+	async function registerAppShortcuts(screenshotStr: string, hudStr: string): Promise<void> {
+		try {
+			await invoke('register_shortcuts', { screenshotStr, hudStr });
+		} catch {
+			// Fallback if the backend does not expose the combined shortcut command
+			try {
+				await invoke('update_screenshot_shortcut', { shortcutStr: screenshotStr });
+			} catch (err) {
+				console.error('Failed to register screenshot shortcut:', err);
+			}
+			try {
+				await invoke('update_hud_shortcut', { shortcutStr: hudStr });
+			} catch (err) {
+				console.error('Failed to register HUD shortcut:', err);
+			}
+		}
+	}
+
 	onMount(() => {
+		let destroyed = false;
+
+		const unsubscribeUpdate = updateState.subscribe((state) => {
+			if (
+				isUpdateNoticeVisible(state.status, state.dismissed) &&
+				!UpdateNoticeComponent &&
+				!updateNoticeLoading
+			) {
+				updateNoticeLoading = true;
+				void import('$lib/UpdateNotice.svelte')
+					.then((noticeMod) => {
+						if (!destroyed) UpdateNoticeComponent = noticeMod.default;
+					})
+					.finally(() => {
+						updateNoticeLoading = false;
+					});
+			}
+		});
+
+		const onGlobalKeydown = (e: KeyboardEvent) => {
+			if (isSetupRoute) return;
+			if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+				e.preventDefault();
+				if (get(settingsOpen)) return;
+				commandPaletteOpen.update((v) => !v);
+			}
+		};
+		window.addEventListener('keydown', onGlobalKeydown);
+
+		const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+		if (!isTauri) {
+			applyTheme(get(settings));
+			return () => {
+				destroyed = true;
+				unsubscribeUpdate();
+				window.removeEventListener('keydown', onGlobalKeydown);
+			};
+		}
+
 		setupAchievementsRealtimeSync();
 
 		const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-		osDark = mediaQuery.matches;
-		const onThemeMediaChange = (event: MediaQueryListEvent) => {
-			osDark = event.matches;
+		const onThemeMediaChange = () => {
+			if (get(settings).theme === 'system') {
+				applyTheme(get(settings));
+			}
 		};
 		mediaQuery.addEventListener('change', onThemeMediaChange);
 
@@ -106,8 +153,11 @@
 			watcherActive.set(event.payload);
 		});
 
-		let destroyed = false;
 		let unlistenClose: (() => void) | undefined;
+		let syncTimer: ReturnType<typeof setTimeout> | undefined;
+		let idleTimer: ReturnType<typeof setTimeout> | undefined;
+		let idleCallbackId: number | undefined;
+		let rafId: number | undefined;
 
 		const appWindow = getCurrentWindow();
 		appWindow
@@ -128,62 +178,88 @@
 				unlistenClose = unlistenCloseFn;
 			});
 
+		const scheduleIdleWarmup = () => {
+			const runWarmup = () => {
+				if (destroyed) return;
+				warmSecondaryCaches();
+				void preloadCode(resolve('/(app)/games'));
+				void preloadCode(resolve('/stats/'));
+				void preloadCode(resolve('/screenshots/'));
+			};
+
+			rafId = window.requestAnimationFrame(() => {
+				if (destroyed) return;
+				if (typeof window.requestIdleCallback === 'function') {
+					idleCallbackId = window.requestIdleCallback(runWarmup, { timeout: 1000 });
+				} else {
+					idleTimer = setTimeout(runWarmup, 0);
+				}
+			});
+		};
+
+		const updateTimer = setTimeout(() => {
+			if (destroyed) return;
+			if (get(updateState).status === 'idle') {
+				void checkForUpdates(true);
+			}
+		}, 5000);
+
 		void (async () => {
-			await loadSettings();
+			// Kick off independent IPC reads in parallel from t=0ms
+			const gamesPromise = loadGames();
+			const settingsPromise = loadSettings();
+			const launchedMinPromise = invoke<boolean>('is_launched_minimized').catch(() => false);
+
+			await settingsPromise;
+			if (destroyed) return;
+
 			const s = get(settings);
+			// Fire-and-forget combined shortcut registration so library render never waits
+			void registerAppShortcuts(s.screenshotShortcut || 'F12', s.hudShortcut || 'Alt+A');
 
-			try {
-				await invoke('update_screenshot_shortcut', {
-					shortcutStr: s.screenshotShortcut || 'F12'
-				});
-			} catch (err) {
-				console.error('Failed to register screenshot shortcut:', err);
-			}
-
-			try {
-				await invoke('update_hud_shortcut', {
-					shortcutStr: s.hudShortcut || 'Alt+A'
-				});
-			} catch (err) {
-				console.error('Failed to register HUD shortcut:', err);
-			}
-
-			// Hide the window only when launched via autostart (--minimized flag from registry).
-			// startMinimized is the user preference that controls whether autostart hides the window;
-			// it must NOT hide the window on a normal launch.
-			const launchedMinimized = await invoke<boolean>('is_launched_minimized');
+			const launchedMinimized = await launchedMinPromise;
+			if (destroyed) return;
 			if (launchedMinimized && s.startMinimized) {
 				await invoke('hide_app');
 			}
 
 			const needsSetup = !s.setupCompleted || hasEmptyApiKeys();
-
 			if (needsSetup && !isSetupRoute) {
 				await goto(resolve('/setup/'));
 				return;
 			}
-
 			if (!needsSetup && isSetupRoute) {
 				await goto(resolve('/'));
 				return;
 			}
 
-			await loadGames();
 			void refreshSteamUser();
-			console.log('[DEBUG][layout] Starting sync with keys:', {
-				steamKeyLen: s.steamApiKey?.length,
-				sgdbKeyLen: s.steamGridDbApiKey?.length
-			});
-			void syncSteamMetadata(s.steamApiKey, s.steamGridDbApiKey);
 
-			void checkForUpdates(true);
+			scheduleIdleWarmup();
+
+			await gamesPromise;
+			if (destroyed) return;
+
+			syncTimer = setTimeout(() => {
+				if (destroyed) return;
+				void syncSteamMetadata(s.steamApiKey, s.steamGridDbApiKey);
+			}, 150);
 		})();
 
 		return () => {
 			destroyed = true;
+			window.removeEventListener('keydown', onGlobalKeydown);
 			mediaQuery.removeEventListener('change', onThemeMediaChange);
-			unlisten.then((u) => u());
+			void unlisten.then((u) => u());
 			unlistenClose?.();
+			unsubscribeUpdate?.();
+			clearTimeout(updateTimer);
+			if (syncTimer !== undefined) clearTimeout(syncTimer);
+			if (idleTimer !== undefined) clearTimeout(idleTimer);
+			if (rafId !== undefined) window.cancelAnimationFrame(rafId);
+			if (idleCallbackId !== undefined && typeof window.cancelIdleCallback === 'function') {
+				window.cancelIdleCallback(idleCallbackId);
+			}
 		};
 	});
 
@@ -196,30 +272,17 @@
 	<link rel="icon" href="/favicon.svg" />
 </svelte:head>
 
-<div
-	class="app-container"
-	class:setup={isSetupRoute}
-	style:--accent={$settings.dynamicTheme && activeThemeColor
-		? activeThemeColor
-		: 'var(--accent-default)'}
-	style:--accent-text={$settings.dynamicTheme && activeThemeColor ? activeThemeContrast : undefined}
->
-	{#if $settings.dynamicTheme && $selectedGame && !isSetupRoute}
-		<div
-			class="dynamic-bg"
-			style:background-image="url({$selectedGame.background_image_url || selectedBannerUrl})"
-		></div>
-	{/if}
+<div class="app-shell">
 	{#if !isSetupRoute}
-		<div class="sidebar-slot">
-			<Sidebar />
-		</div>
-		<div class="topbar-slot">
-			<Topbar />
-		</div>
+		<TopBar />
+		{#if CommandPaletteComponent}
+			<CommandPaletteComponent />
+		{/if}
 	{/if}
-	<div class="content-slot">
-		{@render children()}
+	<div class="content-slot" bind:this={contentSlotEl}>
+		<div class="route-transition">
+			{@render children()}
+		</div>
 	</div>
 </div>
 
@@ -232,108 +295,64 @@
 			onclick={closeSettings}
 		></button>
 		<div class="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-			<Settings />
+			{#if SettingsComponent}
+				<SettingsComponent />
+			{/if}
 		</div>
 	</div>
 {/if}
 
-<UpdateNotice />
+{#if UpdateNoticeComponent}
+	<UpdateNoticeComponent />
+{/if}
 
 <style>
-	.app-container {
-		display: grid;
-		grid-template-columns: 76px 1fr;
-		grid-template-rows: 64px 1fr;
+	.app-shell {
+		position: relative;
+		width: 100vw;
 		height: 100vh;
-		gap: 10px;
-		padding: 10px;
 		overflow: hidden;
-		background: var(--bg-app);
-		position: relative;
-	}
-
-	@media (max-width: 980px) {
-		.app-container:not(.setup) {
-			grid-template-columns: 66px 1fr;
-		}
-	}
-
-	.dynamic-bg {
-		position: absolute;
-		inset: 0;
-		background-size: cover;
-		background-position: center;
-		filter: blur(80px) saturate(1.8) brightness(0.4);
-		opacity: 0.45;
-		z-index: 0;
-		pointer-events: none;
-		transition:
-			background-image 0.8s cubic-bezier(0.4, 0, 0.2, 1),
-			opacity 0.8s ease;
-	}
-
-	:global([data-theme='light']) .dynamic-bg {
-		filter: blur(80px) saturate(1.4) brightness(1.2);
-		opacity: 0.25;
-	}
-
-	.sidebar-slot,
-	.topbar-slot {
-		position: relative;
-		z-index: 1;
-	}
-
-	.sidebar-slot {
-		grid-column: 1 / 2;
-		grid-row: 1 / 3;
-		z-index: 20;
-	}
-
-	.topbar-slot {
-		grid-column: 2 / 3;
-		grid-row: 1 / 2;
-		padding: 0;
-		min-width: 0;
-		z-index: 15;
+		background: var(--bg-base);
+		color: var(--text-primary);
 	}
 
 	.content-slot {
-		grid-column: 2 / 3;
-		grid-row: 2 / 3;
-		padding: 0;
-		min-width: 0;
-		min-height: 0;
-		overflow: hidden;
+		width: 100%;
+		height: 100%;
+		overflow-y: auto;
+		overflow-x: hidden;
 		display: flex;
 		flex-direction: column;
-		position: relative;
-		z-index: 1;
+		scrollbar-width: none;
+		-ms-overflow-style: none;
 	}
 
-	.app-container.setup {
-		grid-template-columns: 1fr;
-		grid-template-rows: 1fr;
-		padding: 10px;
+	.content-slot::-webkit-scrollbar {
+		display: none;
+		width: 0;
+		height: 0;
 	}
 
-	.app-container.setup .content-slot {
-		grid-column: 1 / 2;
-		grid-row: 1 / 2;
-		padding: 0;
+	.route-transition {
+		width: 100%;
+		display: flex;
+		flex-direction: column;
+		flex: 1 0 auto;
+		min-width: 0;
 	}
 
 	.settings-overlay {
 		position: fixed;
 		inset: 0;
-		background: rgba(0, 0, 0, 0.54);
-		backdrop-filter: blur(12px);
-		-webkit-backdrop-filter: blur(12px);
+		background: rgba(0, 0, 0, 0.68);
+		backdrop-filter: blur(14px);
+		-webkit-backdrop-filter: blur(14px);
 		display: flex;
 		align-items: center;
 		justify-content: center;
 		padding: 24px;
 		z-index: 1000;
-		animation: settings-fade-in 0.22s var(--spring-out) both;
+		animation: settings-fade-in 0.2s var(--ease-out) backwards;
 	}
 
 	.settings-backdrop {
@@ -348,17 +367,19 @@
 
 	.settings-modal {
 		position: relative;
-		width: min(1100px, 100%);
-		height: min(88vh, 860px);
-		background: var(--glass-bg, var(--bg-panel));
-		backdrop-filter: blur(20px) saturate(180%);
-		-webkit-backdrop-filter: blur(20px) saturate(180%);
-		border: 1px solid var(--border-specular);
-		border-radius: 20px;
+		width: min(960px, 100%);
+		height: min(86vh, 800px);
+		background: var(--bg-base);
+		border: 1px solid var(--border-subtle);
+		border-radius: var(--radius-xl);
 		overflow: hidden;
-		box-shadow: var(--shadow-elevated);
+		box-shadow: var(--shadow-modal);
 		z-index: 1;
-		animation: settings-spring-in 0.34s var(--spring-out) both;
+		animation: settings-spring-in 0.28s var(--ease-spring) backwards;
+	}
+
+	:global([data-theme='light']) .settings-modal {
+		border-color: var(--border-hover);
 	}
 
 	@keyframes settings-fade-in {
@@ -373,11 +394,18 @@
 	@keyframes settings-spring-in {
 		from {
 			opacity: 0;
-			transform: scale(0.96) translateY(8px);
+			transform: scale(0.97) translateY(8px);
 		}
 		to {
 			opacity: 1;
-			transform: scale(1) translateY(0);
+			transform: none;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.settings-overlay,
+		.settings-modal {
+			animation: none;
 		}
 	}
 </style>

@@ -12,12 +12,15 @@
 			(() => {
 				try {
 					const raw = localStorage.getItem('accolade:theme:v1');
-					if (!raw) return;
+					if (!raw) {
+						document.documentElement.setAttribute('data-theme', 'dark');
+						document.documentElement.style.colorScheme = 'dark';
+						return;
+					}
 					const parsed = JSON.parse(raw);
 					const theme = parsed?.theme;
 					const accent = typeof parsed?.accentColor === 'string' ? parsed.accentColor : null;
 					if (theme !== 'dark' && theme !== 'light' && theme !== 'system') return;
-					if (!accent) return;
 					const root = document.documentElement;
 
 					const resolvedTheme =
@@ -28,26 +31,40 @@
 							: theme;
 
 					root.setAttribute('data-theme', resolvedTheme);
-					const calibrated =
-						accent.trim().toLowerCase() !== '#c8a96e' ? parsed?.calibrated?.[resolvedTheme] : null;
+					root.style.colorScheme = resolvedTheme;
+					if (!accent) return;
+					const lower = accent.trim().toLowerCase();
+					if (!lower || lower === '#ffffff' || lower === '#18181b') return;
+					const calibrated = parsed?.calibrated?.[resolvedTheme];
 					if (calibrated && typeof calibrated.accent === 'string' && calibrated.accent) {
 						root.style.setProperty('--accent-default', calibrated.accent);
 						root.style.setProperty('--accent', calibrated.accent);
+						root.style.setProperty('--active-bg', calibrated.accent);
 						if (typeof calibrated.text === 'string' && calibrated.text) {
 							root.style.setProperty('--accent-text', calibrated.text);
+							root.style.setProperty('--active-text', calibrated.text);
 						}
 					}
-					root.style.colorScheme = resolvedTheme;
 				} catch {}
 			})();
 		</script>
 		%sveltekit.head%
+		<link rel="dns-prefetch" href="https://shared.akamai.steamstatic.com" />
+		<link rel="dns-prefetch" href="https://cdn.cloudflare.steamstatic.com" />
 		<link rel="preconnect" href="https://fonts.googleapis.com" />
 		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 		<link
 			href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
 			rel="stylesheet"
+			media="print"
+			onload="this.media = 'all'"
 		/>
+		<noscript>
+			<link
+				href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+				rel="stylesheet"
+			/>
+		</noscript>
 	</head>
 	<body data-sveltekit-preload-data="hover">
 		<div style="display: contents">%sveltekit.body%</div>
