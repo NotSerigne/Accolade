@@ -484,7 +484,7 @@
 		await persistShowcase({ games: nextGameIds, achievements: nextAchs });
 	}
 
-	// --- 1280x720 Kuro Canvas PNG export ---
+	// --- 1280x720 Canvas PNG export ---
 	function loadImg(src: string): Promise<HTMLImageElement | null> {
 		return new Promise((resolveImg) => {
 			if (!src) return resolveImg(null);
@@ -605,7 +605,7 @@
 			const accentTextColor =
 				!rawAccent || isDarkMono ? '#1b1b1b' : rawAccentText || getContrastTextForBg(accentColor);
 
-			// Kuro monochrome base canvas (#1b1b1b)
+			// Monochrome base canvas (#1b1b1b)
 			ctx.fillStyle = '#1b1b1b';
 			ctx.fillRect(0, 0, W, H);
 
@@ -622,7 +622,7 @@
 			ctx.fillStyle = goldAura;
 			ctx.fillRect(0, 0, W, H);
 
-			// Outer Kuro Bento surface (#232323, 1px hairline border)
+			// Outer Bento surface (#232323, 1px hairline border)
 			ctx.save();
 			ctx.fillStyle = '#232323';
 			ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
@@ -1917,6 +1917,11 @@
 		border-radius: var(--radius-pill);
 	}
 
+	:global([data-theme='light']) .seg-unstarted,
+	:global([data-theme='light']) .seg-dot.is-muted {
+		background: #a1a1aa;
+	}
+
 	.seg-legend {
 		display: flex;
 		align-items: center;
@@ -2207,7 +2212,8 @@
 		box-shadow: inset 0 1px 0 rgba(254, 249, 195, 0.42);
 	}
 
-	.cover-slot-card:hover .cover-poster {
+	.cover-slot-wrap:hover .cover-poster,
+	.cover-slot-card:focus-visible .cover-poster {
 		transform: translateY(-4px) scale(1.015);
 		border-color: rgba(253, 224, 71, 0.9);
 		box-shadow:
@@ -2234,7 +2240,8 @@
 		box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
 	}
 
-	:global([data-theme='light']) .cover-slot-card:hover .cover-poster {
+	:global([data-theme='light']) .cover-slot-wrap:hover .cover-poster,
+	:global([data-theme='light']) .cover-slot-card:focus-visible .cover-poster {
 		border-color: rgba(161, 98, 7, 0.88);
 		box-shadow:
 			0 0 0 1px rgba(202, 138, 4, 0.32),
@@ -2571,14 +2578,16 @@
 
 	.slot-remove-inline {
 		position: absolute;
-		top: 8px;
-		right: 8px;
+		top: -7px;
+		right: -7px;
+		z-index: 3;
 		width: 22px;
 		height: 22px;
 		border-radius: 50%;
 		border: 1px solid var(--border-hover);
 		background: var(--bg-floating-solid);
 		color: var(--text-secondary);
+		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -2589,6 +2598,11 @@
 			opacity 0.16s var(--ease-out),
 			background 0.16s var(--ease-out),
 			color 0.16s var(--ease-out);
+	}
+
+	:global([data-theme='light']) .slot-remove-inline {
+		background: var(--bg-surface);
+		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
 	}
 
 	.ach-slot-wrap:hover .slot-remove-inline,
@@ -2697,6 +2711,7 @@
 		gap: 12px;
 		padding: 18px 20px 14px;
 		border-bottom: 1px solid var(--border-subtle);
+		flex-shrink: 0;
 	}
 
 	.picker-header h2 {
@@ -2734,6 +2749,7 @@
 		margin: 14px 18px 10px;
 		padding: 0 13px;
 		height: 38px;
+		flex-shrink: 0;
 		border-radius: var(--radius-md);
 		background: var(--bg-floating-solid);
 		border: 1px solid var(--border-subtle);
@@ -2764,6 +2780,7 @@
 
 	.picker-list {
 		flex: 1;
+		min-height: 0;
 		overflow-y: auto;
 		padding: 6px 14px 16px;
 		display: flex;
@@ -2923,11 +2940,11 @@
 	.picker-gold-tag {
 		font-size: 11.5px;
 		font-weight: 700;
-		color: var(--gold-bright);
+		color: var(--gold);
 		padding: 3px 9px;
 		border-radius: var(--radius-pill);
-		background: var(--bg-floating-solid);
-		border: 1px solid rgba(234, 179, 8, 0.32);
+		background: color-mix(in srgb, var(--gold) 12%, transparent);
+		border: 1px solid color-mix(in srgb, var(--gold) 36%, transparent);
 		flex-shrink: 0;
 	}
 

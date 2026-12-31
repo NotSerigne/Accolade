@@ -301,7 +301,7 @@
 				ctx.fillRect(0, 0, W, H);
 			}
 
-			// Bottom cinematic gradient (Kuro monochrome)
+			// Bottom cinematic gradient (monochrome)
 			const grad = ctx.createLinearGradient(0, H * 0.44, 0, H);
 			grad.addColorStop(0, 'rgba(18, 18, 18, 0)');
 			grad.addColorStop(0.55, 'rgba(18, 18, 18, 0.72)');
@@ -515,6 +515,21 @@
 					aria-label={getThumbAriaLabel(screenshot)}
 				>
 					<img src={safeFileSrc(screenshot.path)} alt="" loading="lazy" decoding="async" />
+					{#if isGif(screenshot)}
+						<span class="thumb-gif-badge" aria-hidden="true">GIF</span>
+					{/if}
+					{#if screenshot.game_id}
+						{@const thumbGame = getGameData(screenshot.game_id)}
+						{@const thumbAch = getAchData(screenshot.game_id, screenshot.achievement_key)}
+						<span class="thumb-scrim" aria-hidden="true">
+							<span class="thumb-caption-title">
+								{thumbAch?.name || thumbAch?.key || thumbGame?.name || screenshot.game_id}
+							</span>
+							{#if thumbAch && thumbGame?.name}
+								<span class="thumb-caption-sub">{thumbGame.name}</span>
+							{/if}
+						</span>
+					{/if}
 				</button>
 			{/each}
 		</div>
@@ -961,6 +976,8 @@
 		margin-top: 6px;
 		display: inline-flex;
 		align-items: center;
+		justify-content: center;
+		flex-wrap: wrap;
 		gap: 6px;
 	}
 
@@ -1037,7 +1054,7 @@
 	}
 
 	.thumb-card:hover {
-		border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+		border-color: color-mix(in srgb, var(--accent) 48%, transparent);
 		box-shadow: var(--shadow-cover);
 	}
 
@@ -1057,6 +1074,69 @@
 	.thumb-card:hover img,
 	.thumb-card:focus-visible img {
 		transform: scale(1.04);
+	}
+
+	.thumb-gif-badge {
+		position: absolute;
+		top: 8px;
+		left: 8px;
+		z-index: 2;
+		display: inline-flex;
+		align-items: center;
+		height: 20px;
+		padding: 0 7px;
+		border-radius: var(--radius-pill);
+		background: rgba(14, 14, 16, 0.78);
+		backdrop-filter: blur(8px);
+		-webkit-backdrop-filter: blur(8px);
+		border: 1px solid rgba(255, 255, 255, 0.16);
+		color: #ffffff;
+		font-size: 10px;
+		font-weight: 700;
+		letter-spacing: 0.05em;
+		font-variant-numeric: tabular-nums;
+		pointer-events: none;
+	}
+
+	.thumb-scrim {
+		position: absolute;
+		inset: auto 0 0 0;
+		z-index: 1;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 1px;
+		padding: 28px 12px 10px;
+		background: linear-gradient(180deg, transparent 0%, rgba(10, 10, 12, 0.84) 100%);
+		text-align: left;
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity var(--dur-med) var(--ease-out);
+	}
+
+	.thumb-card:hover .thumb-scrim,
+	.thumb-card:focus-visible .thumb-scrim {
+		opacity: 1;
+	}
+
+	.thumb-caption-title {
+		max-width: 100%;
+		font-size: 12px;
+		font-weight: 600;
+		color: #ffffff;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.thumb-caption-sub {
+		max-width: 100%;
+		font-size: 11px;
+		font-weight: 500;
+		color: rgba(255, 255, 255, 0.74);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
 	/* ── Minimalist Lightbox ── */
@@ -1110,8 +1190,9 @@
 		flex-direction: column;
 		align-items: center;
 		justify-content: center;
-		padding: 28px 28px 112px;
-		background: rgba(10, 10, 10, 0.86);
+		gap: 14px;
+		padding: 24px 24px 22px;
+		background: rgba(10, 10, 10, 0.88);
 		backdrop-filter: blur(22px);
 		-webkit-backdrop-filter: blur(22px);
 		animation: fadeIn var(--dur-fast) var(--ease-out);
@@ -1130,36 +1211,37 @@
 	.lightbox-stage {
 		position: relative;
 		z-index: 1;
+		flex: 1;
+		min-height: 0;
+		min-width: 0;
+		width: 100%;
+		max-width: min(94vw, 1600px);
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		max-width: 92vw;
-		max-height: calc(100vh - 156px);
 		pointer-events: none;
 	}
 
 	.lightbox-img {
 		display: block;
-		max-width: 92vw;
-		max-height: calc(100vh - 156px);
+		max-width: 100%;
+		max-height: 100%;
 		width: auto;
 		height: auto;
 		object-fit: contain;
 		border-radius: 12px;
 		box-shadow: var(--shadow-modal);
-		border: 1px solid var(--border-subtle);
-		background: var(--bg-floating-solid);
+		border: 1px solid rgba(255, 255, 255, 0.12);
+		background: #121212;
 		pointer-events: auto;
 		animation: lightboxZoomIn var(--dur-med) var(--ease-out) both;
 	}
 
 	.lightbox-bar-wrap {
-		position: fixed;
-		left: 50%;
-		bottom: 22px;
-		transform: translateX(-50%);
+		position: relative;
 		z-index: 2;
-		width: min(1040px, calc(100vw - 32px));
+		flex-shrink: 0;
+		width: min(1040px, 100%);
 		display: flex;
 		flex-direction: column;
 		align-items: center;
@@ -1171,7 +1253,7 @@
 		padding: 5px 14px;
 		border-radius: var(--radius-pill);
 		background: var(--bg-surface);
-		border: 1px solid rgba(34, 197, 94, 0.35);
+		border: 1px solid color-mix(in srgb, var(--status-ok) 35%, transparent);
 		color: var(--status-ok);
 		font-size: 12px;
 		font-weight: 600;
@@ -1454,12 +1536,16 @@
 	}
 
 	.delete-btn:hover:not(:disabled) {
-		background: rgba(239, 68, 68, 0.14);
-		border-color: rgba(239, 68, 68, 0.35);
+		background: color-mix(in srgb, var(--status-err) 14%, transparent);
+		border-color: color-mix(in srgb, var(--status-err) 35%, transparent);
 		color: var(--status-err);
 	}
 
 	@media (max-width: 760px) {
+		.lightbox {
+			padding: 16px 14px 16px;
+		}
+
 		.lightbox-bar {
 			flex-wrap: wrap;
 			gap: 10px;
@@ -1479,6 +1565,20 @@
 		}
 	}
 
+	@media (prefers-reduced-transparency: reduce) {
+		.thumb-gif-badge {
+			background: rgba(14, 14, 16, 0.94);
+			backdrop-filter: none;
+			-webkit-backdrop-filter: none;
+		}
+
+		.lightbox {
+			background: rgba(10, 10, 10, 0.96);
+			backdrop-filter: none;
+			-webkit-backdrop-filter: none;
+		}
+	}
+
 	@media (prefers-reduced-motion: reduce) {
 		.spinner,
 		.lightbox,
@@ -1492,6 +1592,7 @@
 		.reset-btn,
 		.thumb-card,
 		.thumb-card img,
+		.thumb-scrim,
 		.meta-icon,
 		.cta-btn,
 		.icon-btn {

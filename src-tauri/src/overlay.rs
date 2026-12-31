@@ -40,7 +40,7 @@ pub fn ensure_overlay_window<R: Runtime>(app: &AppHandle<R>) -> Result<(), Strin
     // Must match the main window's `additionalBrowserArgs` (shared WebView2 environment)
     .additional_browser_args(WEBVIEW_BROWSER_ARGS)
     .title("")
-    .inner_size(480.0, 460.0)
+    .inner_size(480.0, 560.0)
     .position(30.0, 30.0)
     .transparent(true)
     .decorations(false)

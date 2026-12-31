@@ -17,11 +17,29 @@
 	let heroUrl = $state('');
 	let coverUrl = $state('');
 	let logoUrl = $state('');
+	let heroPreviewError = $state(false);
+	let coverPreviewError = $state(false);
+	let logoPreviewError = $state(false);
 
 	$effect(() => {
 		heroUrl = current.heroUrl ?? '';
 		coverUrl = current.coverUrl ?? '';
 		logoUrl = current.logoUrl ?? '';
+	});
+
+	$effect(() => {
+		void heroUrl;
+		heroPreviewError = false;
+	});
+
+	$effect(() => {
+		void coverUrl;
+		coverPreviewError = false;
+	});
+
+	$effect(() => {
+		void logoUrl;
+		logoPreviewError = false;
 	});
 
 	async function pickLocalImage(target: 'hero' | 'cover' | 'logo') {
@@ -73,7 +91,7 @@
 	></button>
 	<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="artwork-modal-title">
 		<header class="modal-header">
-			<div>
+			<div class="modal-headings">
 				<h2 id="artwork-modal-title">{$i18n.t('artwork.title')}</h2>
 				<p class="modal-sub">{game.name || game.id}</p>
 			</div>
@@ -90,6 +108,7 @@
 					fill="none"
 					stroke="currentColor"
 					stroke-width="2"
+					aria-hidden="true"
 				>
 					<line x1="18" y1="6" x2="6" y2="18" />
 					<line x1="6" y1="6" x2="18" y2="18" />
@@ -113,8 +132,24 @@
 					</button>
 				</div>
 				{#if heroUrl.trim()}
-					<div class="preview hero-preview">
-						<img src={heroUrl} alt="" />
+					<div class="preview hero-preview" class:is-error={heroPreviewError}>
+						{#if heroPreviewError}
+							<svg
+								width="18"
+								height="18"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="1.8"
+								aria-hidden="true"
+							>
+								<rect x="3" y="3" width="18" height="18" rx="3" />
+								<circle cx="8.5" cy="8.5" r="1.5" />
+								<path d="M21 15l-5-5L5 21" />
+							</svg>
+						{:else}
+							<img src={heroUrl} alt="" onerror={() => (heroPreviewError = true)} />
+						{/if}
 					</div>
 				{/if}
 			</div>
@@ -134,8 +169,24 @@
 					</button>
 				</div>
 				{#if coverUrl.trim()}
-					<div class="preview cover-preview">
-						<img src={coverUrl} alt="" />
+					<div class="preview cover-preview" class:is-error={coverPreviewError}>
+						{#if coverPreviewError}
+							<svg
+								width="18"
+								height="18"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="1.8"
+								aria-hidden="true"
+							>
+								<rect x="3" y="3" width="18" height="18" rx="3" />
+								<circle cx="8.5" cy="8.5" r="1.5" />
+								<path d="M21 15l-5-5L5 21" />
+							</svg>
+						{:else}
+							<img src={coverUrl} alt="" onerror={() => (coverPreviewError = true)} />
+						{/if}
 					</div>
 				{/if}
 			</div>
@@ -155,8 +206,24 @@
 					</button>
 				</div>
 				{#if logoUrl.trim()}
-					<div class="preview logo-preview">
-						<img src={logoUrl} alt="" />
+					<div class="preview logo-preview" class:is-error={logoPreviewError}>
+						{#if logoPreviewError}
+							<svg
+								width="18"
+								height="18"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="1.8"
+								aria-hidden="true"
+							>
+								<rect x="3" y="3" width="18" height="18" rx="3" />
+								<circle cx="8.5" cy="8.5" r="1.5" />
+								<path d="M21 15l-5-5L5 21" />
+							</svg>
+						{:else}
+							<img src={logoUrl} alt="" onerror={() => (logoPreviewError = true)} />
+						{/if}
 					</div>
 				{/if}
 			</div>
@@ -192,6 +259,10 @@
 		padding: 24px;
 	}
 
+	:global([data-theme='light']) .modal-overlay {
+		background: rgba(24, 24, 27, 0.45);
+	}
+
 	.modal-backdrop {
 		position: absolute;
 		inset: 0;
@@ -204,8 +275,8 @@
 		position: relative;
 		z-index: 1;
 		width: min(560px, 100%);
-		max-height: 88vh;
-		overflow-y: auto;
+		max-height: calc(100vh - 48px);
+		overflow: hidden;
 		background: var(--bg-surface);
 		border: 1px solid var(--border-hover);
 		border-radius: 18px;
@@ -221,6 +292,11 @@
 		gap: 12px;
 		padding: 20px 24px 16px;
 		border-bottom: 1px solid var(--border-subtle);
+		flex-shrink: 0;
+	}
+
+	.modal-headings {
+		min-width: 0;
 	}
 
 	.modal-header h2 {
@@ -234,26 +310,36 @@
 		font-size: 12.5px;
 		color: var(--text-muted);
 		margin-top: 2px;
+		overflow-wrap: anywhere;
 	}
 
 	.close-btn {
 		width: 32px;
 		height: 32px;
 		border-radius: 50%;
-		border: none;
+		border: 1px solid transparent;
 		background: var(--bg-surface-elevated);
 		color: var(--text-secondary);
 		display: flex;
 		align-items: center;
 		justify-content: center;
+		flex-shrink: 0;
 		cursor: pointer;
+		transition:
+			background var(--dur-fast) var(--ease-out),
+			border-color var(--dur-fast) var(--ease-out),
+			color var(--dur-fast) var(--ease-out);
 	}
 
 	.close-btn:hover {
 		color: var(--text-primary);
+		border-color: var(--border-hover);
 	}
 
 	.modal-body {
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
 		padding: 20px 24px;
 		display: flex;
 		flex-direction: column;
@@ -274,11 +360,12 @@
 
 	.field-row {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 8px;
 	}
 
 	.text-input {
-		flex: 1;
+		flex: 1 1 200px;
 		min-width: 0;
 		height: 38px;
 		padding: 0 12px;
@@ -288,32 +375,43 @@
 		color: var(--text-primary);
 		font-size: 13px;
 		outline: none;
+		transition: border-color var(--dur-fast) var(--ease-out);
 	}
 
 	.text-input:focus {
-		border-color: var(--border-hover);
+		border-color: var(--accent-border);
 	}
 
 	.preview {
 		border-radius: 10px;
 		overflow: hidden;
-		background: var(--bg-floating-solid);
+		background: var(--bg-base);
 		border: 1px solid var(--border-subtle);
 	}
 
+	.preview.is-error {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		color: var(--text-muted);
+	}
+
 	.hero-preview {
-		height: 110px;
 		width: 100%;
+		aspect-ratio: 16 / 5;
+		min-height: 92px;
+		max-height: 124px;
 	}
 
 	.hero-preview img {
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
+		display: block;
 	}
 
 	.cover-preview {
-		width: 84px;
+		width: 88px;
 		aspect-ratio: 2 / 3;
 	}
 
@@ -321,33 +419,58 @@
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
+		display: block;
 	}
 
+	/* Neutral dark checkered surface so white transparent logos stay legible in both themes */
 	.logo-preview {
-		padding: 12px;
-		height: 76px;
+		padding: 12px 16px;
+		height: 80px;
 		display: flex;
 		align-items: center;
-		justify-content: flex-start;
+		justify-content: center;
+		background-color: #2f2f35;
+		background-image:
+			linear-gradient(45deg, rgba(255, 255, 255, 0.06) 25%, transparent 25%),
+			linear-gradient(-45deg, rgba(255, 255, 255, 0.06) 25%, transparent 25%),
+			linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, 0.06) 75%),
+			linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, 0.06) 75%);
+		background-size: 14px 14px;
+		background-position:
+			0 0,
+			0 7px,
+			7px -7px,
+			-7px 0;
+		border-color: var(--border-hover);
+	}
+
+	.logo-preview.is-error {
+		color: rgba(255, 255, 255, 0.55);
 	}
 
 	.logo-preview img {
-		max-height: 52px;
+		max-height: 54px;
 		max-width: 100%;
+		width: auto;
+		height: auto;
 		object-fit: contain;
+		display: block;
 	}
 
 	.modal-footer {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
+		flex-wrap: wrap;
 		gap: 10px;
 		padding: 16px 24px 20px;
 		border-top: 1px solid var(--border-subtle);
+		flex-shrink: 0;
 	}
 
 	.footer-right {
 		display: flex;
+		align-items: center;
 		gap: 8px;
 	}
 
@@ -361,8 +484,10 @@
 		cursor: pointer;
 		white-space: nowrap;
 		transition:
-			background 0.16s var(--ease-out),
-			color 0.16s var(--ease-out);
+			background var(--dur-fast) var(--ease-out),
+			border-color var(--dur-fast) var(--ease-out),
+			color var(--dur-fast) var(--ease-out),
+			opacity var(--dur-fast) var(--ease-out);
 	}
 
 	.pill-ghost {
@@ -373,6 +498,7 @@
 
 	.pill-ghost:hover {
 		background: var(--surface-hover);
+		border-color: var(--border-hover);
 		color: var(--text-primary);
 	}
 
@@ -384,5 +510,26 @@
 
 	.pill-primary:hover {
 		opacity: 0.9;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.close-btn,
+		.text-input,
+		.pill-ghost,
+		.pill-primary {
+			transition: none;
+		}
+	}
+
+	@media (prefers-reduced-transparency: reduce) {
+		.modal-overlay {
+			backdrop-filter: none;
+			-webkit-backdrop-filter: none;
+			background: rgba(0, 0, 0, 0.82);
+		}
+
+		:global([data-theme='light']) .modal-overlay {
+			background: rgba(24, 24, 27, 0.65);
+		}
 	}
 </style>

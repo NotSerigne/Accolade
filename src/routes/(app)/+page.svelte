@@ -39,7 +39,7 @@
 	let canScrollRight = $state(false);
 
 	const CAROUSEL_GAP = 16;
-	const CAROUSEL_PAD_X = 8;
+	const CAROUSEL_PAD_X = 16;
 
 	function updateCarouselScrollState(el: HTMLDivElement) {
 		const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
@@ -829,8 +829,8 @@
 		gap: 16px;
 		overflow-x: auto;
 		overflow-y: hidden;
-		padding: 10px 8px 18px;
-		margin: -10px -8px -10px;
+		padding: 14px 16px 32px;
+		margin: -10px -16px -24px;
 		scrollbar-width: none;
 		-ms-overflow-style: none;
 	}
@@ -952,7 +952,7 @@
 	.xp-track {
 		height: 4px;
 		border-radius: var(--radius-pill);
-		background: var(--bg-floating-solid);
+		background: color-mix(in srgb, var(--text-primary) 12%, transparent);
 		overflow: hidden;
 	}
 
@@ -981,6 +981,10 @@
 		border: 1px solid var(--border-subtle);
 	}
 
+	:global([data-theme='light']) .profile-metrics {
+		background: var(--bg-base);
+	}
+
 	.metric-cell {
 		display: flex;
 		flex-direction: column;
@@ -1002,12 +1006,20 @@
 		color: var(--gold-bright);
 	}
 
+	:global([data-theme='light']) .metric-val.is-gold {
+		color: var(--gold);
+	}
+
 	.metric-label {
 		font-size: 11px;
 		color: var(--text-muted);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
+	}
+
+	:global([data-theme='light']) .metric-label {
+		color: var(--text-secondary);
 	}
 
 	.rarity-divider {
@@ -1027,7 +1039,7 @@
 
 	.rarity-row {
 		display: grid;
-		grid-template-columns: 6px 94px minmax(0, 1fr) auto;
+		grid-template-columns: 6px 104px minmax(0, 1fr) auto;
 		align-items: center;
 		gap: 10px;
 	}
@@ -1036,6 +1048,7 @@
 		width: 6px;
 		height: 6px;
 		border-radius: 50%;
+		flex-shrink: 0;
 	}
 
 	.rarity-label {
@@ -1049,7 +1062,7 @@
 	.rarity-track {
 		height: 5px;
 		border-radius: var(--radius-pill);
-		background: var(--bg-floating-solid);
+		background: color-mix(in srgb, var(--text-primary) 12%, transparent);
 		overflow: hidden;
 	}
 
@@ -1066,6 +1079,13 @@
 		color: var(--text-primary);
 		min-width: 32px;
 		text-align: right;
+	}
+
+	@media (prefers-reduced-transparency: reduce) {
+		.hero-icon-btn.is-favorited,
+		.hero-icon-btn.is-favorited:hover {
+			background: color-mix(in srgb, var(--accent) 16%, var(--bg-surface));
+		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {

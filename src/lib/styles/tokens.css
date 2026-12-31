@@ -1,4 +1,4 @@
-/* src/lib/styles/tokens.css — Kuro Monochrome Design System */
+/* src/lib/styles/tokens.css — Minimalist Monochrome Design System */
 
 :root {
 	/* Base monochrome canvas & surfaces */
@@ -81,7 +81,7 @@
 	--scrollbar-thumb: rgba(255, 255, 255, 0.14);
 	--scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
 
-	/* Legacy alias tokens mapped cleanly onto Kuro monochrome palette */
+	/* Legacy alias tokens mapped cleanly onto monochrome palette */
 	--bg-app: var(--bg-base);
 	--bg-sidebar: var(--bg-floating);
 	--bg-panel: var(--bg-surface);

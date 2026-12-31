@@ -52,6 +52,7 @@
 		display: flex;
 		flex-direction: column;
 		min-width: 0;
+		overflow: visible;
 		transition: border-color var(--dur-fast) var(--ease-out);
 	}
 
@@ -80,33 +81,42 @@
 		justify-content: space-between;
 		gap: 12px;
 		flex-wrap: wrap;
+		min-width: 0;
 	}
 
 	.bento-headings {
 		display: flex;
 		flex-direction: column;
 		gap: 2px;
+		flex: 1;
 		min-width: 0;
 	}
 
 	.bento-title {
 		font-size: 14px;
 		font-weight: 600;
+		line-height: 1.3;
 		letter-spacing: -0.01em;
 		color: var(--text-primary);
 		margin: 0;
+		overflow-wrap: anywhere;
 	}
 
 	.bento-subtitle {
 		font-size: 12px;
+		line-height: 1.4;
 		color: var(--text-muted);
 		margin: 0;
+		overflow-wrap: anywhere;
 	}
 
 	.bento-header-right {
 		display: flex;
 		align-items: center;
+		flex-wrap: wrap;
 		gap: 8px;
+		min-width: 0;
+		max-width: 100%;
 		flex-shrink: 0;
 	}
 
@@ -115,5 +125,11 @@
 		flex-direction: column;
 		min-width: 0;
 		flex: 1;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.bento-card {
+			transition: none;
+		}
 	}
 </style>

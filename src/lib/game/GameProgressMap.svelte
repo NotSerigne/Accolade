@@ -265,9 +265,9 @@
 
 	.map-overall-track {
 		width: 100%;
-		height: 4px;
+		height: 5px;
 		border-radius: var(--radius-pill);
-		background: var(--bg-floating-solid);
+		background: color-mix(in srgb, var(--text-primary) 12%, transparent);
 		overflow: hidden;
 	}
 
@@ -331,23 +331,25 @@
 	}
 
 	.map-card.is-game-completed:hover {
-		border-color: rgba(234, 179, 8, 0.55);
+		border-color: color-mix(in srgb, var(--gold) 55%, transparent);
 	}
 
 	.map-index {
-		width: 38px;
+		min-width: 38px;
 		height: 38px;
+		padding: 0 8px;
 		border: 1px solid var(--border-subtle);
-		border-radius: 50%;
+		border-radius: var(--radius-pill);
 		flex-shrink: 0;
 		display: flex;
 		align-items: center;
 		justify-content: center;
 		gap: 1px;
 		color: var(--text-muted);
-		background: var(--bg-floating-solid);
+		background: var(--bg-base);
 		font-size: 12px;
 		font-weight: 700;
+		white-space: nowrap;
 		transition:
 			border-color var(--dur-fast, 160ms) var(--ease-out),
 			color var(--dur-fast, 160ms) var(--ease-out),
@@ -366,7 +368,7 @@
 	}
 
 	.map-index.is-completed {
-		border-color: rgba(234, 179, 8, 0.55);
+		border-color: color-mix(in srgb, var(--gold) 55%, transparent);
 		color: var(--gold);
 	}
 
@@ -376,7 +378,7 @@
 		border-radius: 10px;
 		overflow: hidden;
 		flex-shrink: 0;
-		background: var(--bg-floating-solid);
+		background: var(--bg-base);
 		border: 1px solid var(--border-subtle);
 		color: var(--text-muted);
 		display: flex;
@@ -442,8 +444,13 @@
 	}
 
 	.map-icon img.muted {
-		opacity: 0.4;
-		filter: grayscale(0.75);
+		opacity: 0.55;
+		filter: grayscale(0.65);
+	}
+
+	:global([data-theme='light']) .map-icon img.muted {
+		opacity: 0.65;
+		filter: grayscale(0.6);
 	}
 
 	.map-content {
@@ -507,11 +514,11 @@
 	}
 
 	.map-rarity-track {
-		height: 3px;
+		height: 4px;
 		flex: 1;
 		min-width: 28px;
 		border-radius: var(--radius-pill);
-		background: var(--bg-floating-solid);
+		background: color-mix(in srgb, var(--text-primary) 12%, transparent);
 		overflow: hidden;
 	}
 
@@ -539,7 +546,7 @@
 		align-items: center;
 		justify-content: center;
 		color: var(--text-muted);
-		background: var(--bg-floating-solid);
+		background: var(--bg-base);
 		border: 1px solid var(--border-subtle);
 		transition:
 			transform var(--dur-fast, 160ms) var(--ease-out),
@@ -559,8 +566,15 @@
 
 	.map-status.is-completed {
 		background: var(--gold);
-		color: #1b1b1b;
+		color: var(--completed-text);
 		border-color: transparent;
+	}
+
+	@media (max-width: 520px) {
+		.map-card {
+			padding: 10px 12px;
+			gap: 10px;
+		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {

@@ -9,6 +9,7 @@
 	import AchievementNotif from '$lib/AchievementNotif.svelte';
 	import HudTracker from '$lib/HudTracker.svelte';
 	import { DEFAULTS, normalizeNotifStyle, type NotifStyle } from '$lib/stores/settings.js';
+	import { calibrateAccentForTheme } from '$lib/utils/achievementHelpers.js';
 
 	type WindowPosition =
 		| 'top-left'
@@ -62,12 +63,17 @@
 	}
 
 	const NOTIF_WIDTH = 480;
-	const NOTIF_HEIGHT = 460;
+	const NOTIF_HEIGHT = 560;
 	const MARGIN = 24;
 	const DEFAULT_POSITION: WindowPosition = 'top-right';
 	const DEFAULT_SOUND = 'Steam.mp3';
 	const DEFAULT_VOLUME = 0.7;
-	const DEFAULT_ACCENT = '#c8a96e';
+	const DEFAULT_ACCENT = DEFAULTS.accentColor;
+
+	function isCustomAccent(color: string): boolean {
+		const normalized = color.trim().toLowerCase();
+		return normalized !== '' && normalized !== '#ffffff' && normalized !== '#18181b';
+	}
 
 	let settingsStorePromise: Promise<Store> | null = null;
 
@@ -199,6 +205,16 @@
 	let notifStyle = $state<NotifStyle>(DEFAULTS.notif_style);
 	let accentColor = $state(DEFAULT_ACCENT);
 	let overlayTheme = $state<'dark' | 'light'>('dark');
+
+	let calibratedAccent = $derived(
+		isCustomAccent(accentColor) ? calibrateAccentForTheme(accentColor, overlayTheme) : null
+	);
+
+	$effect(() => {
+		if (typeof document === 'undefined') return;
+		document.documentElement.setAttribute('data-theme', overlayTheme);
+		document.documentElement.style.colorScheme = overlayTheme;
+	});
 
 	let hudVisible = $state(false);
 	let hudGameName = $state('');
@@ -376,7 +392,19 @@
 	class:align-right={Boolean(visible && achievement && position.endsWith('-right'))}
 	class:align-center={Boolean(visible && achievement && position.endsWith('-center'))}
 	data-theme={overlayTheme}
-	style:--accent={accentColor}
+	style:--accent={calibratedAccent?.accent}
+	style:--accent-text={calibratedAccent?.text}
+	style:--active-bg={calibratedAccent?.accent}
+	style:--active-text={calibratedAccent?.text}
+	style:--accent-soft={calibratedAccent
+		? `color-mix(in srgb, ${calibratedAccent.accent} 15%, transparent)`
+		: undefined}
+	style:--accent-border={calibratedAccent
+		? `color-mix(in srgb, ${calibratedAccent.accent} 42%, transparent)`
+		: undefined}
+	style:--accent-glow={calibratedAccent
+		? `color-mix(in srgb, ${calibratedAccent.accent} 26%, transparent)`
+		: undefined}
 >
 	{#if visible && achievement}
 		<AchievementNotif {achievement} {visible} {position} {notifStyle} />
@@ -395,8 +423,10 @@
 
 <style>
 	.overlay-viewport {
+		box-sizing: border-box;
 		width: 100%;
 		height: 100%;
+		padding: 0;
 		background: transparent;
 		pointer-events: none;
 		overflow: visible;

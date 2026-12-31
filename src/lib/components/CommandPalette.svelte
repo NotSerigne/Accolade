@@ -1,6 +1,7 @@
 <script lang="ts">
 	// src/lib/components/CommandPalette.svelte
 	import { tick } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { games, getGameIconUrl, librarySummary } from '$lib/stores/Games.js';
@@ -25,7 +26,9 @@
 	};
 
 	let inputEl = $state<HTMLInputElement | null>(null);
+	let resultsEl = $state<HTMLDivElement | null>(null);
 	let activeIndex = $state(0);
+	let failedIcons = new SvelteSet<string>();
 
 	let normalizedQuery = $derived($searchDraft.trim().toLowerCase());
 	let hasQuery = $derived(normalizedQuery.length > 0);
@@ -135,13 +138,27 @@
 		void goto(resolve('/(app)/games/[id]', { id: item.gameId }));
 	}
 
+	function scrollActiveIntoView() {
+		void tick().then(() => {
+			resultsEl?.querySelector<HTMLElement>('.palette-item.active')?.scrollIntoView({
+				block: 'nearest'
+			});
+		});
+	}
+
 	function handleInputKeydown(e: KeyboardEvent) {
 		if (e.key === 'ArrowDown') {
 			e.preventDefault();
-			if (results.length > 0) activeIndex = (activeIndex + 1) % results.length;
+			if (results.length > 0) {
+				activeIndex = (activeIndex + 1) % results.length;
+				scrollActiveIntoView();
+			}
 		} else if (e.key === 'ArrowUp') {
 			e.preventDefault();
-			if (results.length > 0) activeIndex = (activeIndex - 1 + results.length) % results.length;
+			if (results.length > 0) {
+				activeIndex = (activeIndex - 1 + results.length) % results.length;
+				scrollActiveIntoView();
+			}
 		} else if (e.key === 'Enter') {
 			e.preventDefault();
 			if (results[activeIndex]) selectItem(results[activeIndex]);
@@ -183,6 +200,11 @@
 					bind:this={inputEl}
 					type="text"
 					class="palette-input"
+					role="combobox"
+					aria-autocomplete="list"
+					aria-expanded="true"
+					aria-controls="command-palette-results"
+					aria-activedescendant={results[activeIndex] ? `palette-option-${activeIndex}` : undefined}
 					placeholder={$i18n.t('command.placeholder')}
 					bind:value={$searchDraft}
 					onkeydown={handleInputKeydown}
@@ -190,7 +212,12 @@
 				<kbd class="esc-hint">ESC</kbd>
 			</div>
 
-			<div class="palette-results" role="listbox">
+			<div
+				id="command-palette-results"
+				bind:this={resultsEl}
+				class="palette-results"
+				role="listbox"
+			>
 				{#if !normalizedQuery && results.length > 0}
 					<div class="palette-section-label">{$i18n.t('command.recentGames')}</div>
 				{/if}
@@ -200,6 +227,7 @@
 				{:else}
 					{#each results as item, idx (`${item.kind}:${item.gameId}:${item.achievementKey ?? item.title}:${idx}`)}
 						<button
+							id="palette-option-{idx}"
 							type="button"
 							role="option"
 							aria-selected={activeIndex === idx}
@@ -209,14 +237,49 @@
 							onclick={() => selectItem(item)}
 						>
 							<div class="item-thumb" class:is-game={item.kind === 'game'}>
-								{#if item.iconUrl}
+								{#if item.iconUrl && !failedIcons.has(item.iconUrl)}
 									<img
 										src={item.iconUrl}
 										alt=""
-										onerror={(e) => {
-											(e.currentTarget as HTMLImageElement).style.display = 'none';
+										onerror={() => {
+											failedIcons.add(item.iconUrl);
 										}}
 									/>
+								{:else if item.kind === 'game'}
+									<svg
+										width="16"
+										height="16"
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="1.8"
+										stroke-linecap="round"
+										stroke-linejoin="round"
+										aria-hidden="true"
+									>
+										<rect x="2" y="6" width="20" height="12" rx="3" />
+										<line x1="6" y1="12" x2="10" y2="12" />
+										<line x1="8" y1="10" x2="8" y2="14" />
+										<circle cx="15" cy="11" r="0.8" fill="currentColor" />
+										<circle cx="17.5" cy="13" r="0.8" fill="currentColor" />
+									</svg>
+								{:else}
+									<svg
+										width="15"
+										height="15"
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="1.8"
+										stroke-linecap="round"
+										stroke-linejoin="round"
+										aria-hidden="true"
+									>
+										<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+										<path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+										<path d="M4 22h16" />
+										<path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
+									</svg>
 								{/if}
 							</div>
 							<div class="item-copy">
@@ -253,6 +316,10 @@
 		animation: palette-fade-in var(--dur-fast) var(--ease-out) backwards;
 	}
 
+	:global([data-theme='light']) .palette-overlay {
+		background: rgba(24, 24, 27, 0.42);
+	}
+
 	.palette-backdrop {
 		position: absolute;
 		inset: 0;
@@ -265,6 +332,7 @@
 		position: relative;
 		z-index: 1;
 		width: min(600px, 100%);
+		max-height: calc(100vh - min(14vh, 110px) - 44px);
 		background: var(--bg-surface);
 		border: 1px solid var(--border-hover);
 		border-radius: 18px;
@@ -283,10 +351,12 @@
 		padding: 16px 18px;
 		border-bottom: 1px solid var(--border-subtle);
 		color: var(--text-muted);
+		flex-shrink: 0;
 	}
 
 	.palette-input {
 		flex: 1;
+		min-width: 0;
 		border: none;
 		background: transparent;
 		color: var(--text-primary);
@@ -299,18 +369,24 @@
 	}
 
 	.esc-hint {
+		font-family: inherit;
 		font-size: 10px;
 		font-weight: 600;
 		padding: 3px 7px;
 		border-radius: 6px;
-		background: var(--bg-floating-solid);
+		background: var(--bg-base);
+		border: 1px solid var(--border-subtle);
 		color: var(--text-muted);
+		flex-shrink: 0;
 	}
 
 	.palette-results {
 		padding: 8px;
+		flex: 1;
+		min-height: 0;
 		max-height: min(420px, 56vh);
 		overflow-y: auto;
+		overflow-x: hidden;
 		display: flex;
 		flex-direction: column;
 		gap: 2px;
@@ -327,10 +403,11 @@
 
 	.palette-item {
 		width: 100%;
+		min-width: 0;
 		display: flex;
 		align-items: center;
 		gap: 12px;
-		padding: 9px 10px;
+		padding: 9px 10px 9px 12px;
 		border-radius: 11px;
 		border: none;
 		background: transparent;
@@ -339,14 +416,16 @@
 		cursor: pointer;
 		transition:
 			background var(--dur-fast) var(--ease-out),
-			transform var(--dur-fast) var(--ease-out),
 			box-shadow var(--dur-fast) var(--ease-out);
 	}
 
 	.palette-item.active {
 		background: var(--bg-surface-elevated);
-		transform: translateX(3px);
-		box-shadow: inset 2px 0 0 var(--accent);
+		box-shadow: inset 3px 0 0 var(--accent);
+	}
+
+	.palette-item:focus-visible {
+		outline-offset: -2px;
 	}
 
 	.item-thumb {
@@ -354,7 +433,12 @@
 		height: 36px;
 		border-radius: 8px;
 		overflow: hidden;
-		background: var(--bg-floating-solid);
+		background: var(--bg-base);
+		border: 1px solid var(--border-subtle);
+		color: var(--text-muted);
+		display: flex;
+		align-items: center;
+		justify-content: center;
 		flex-shrink: 0;
 	}
 
@@ -406,6 +490,10 @@
 		color: var(--gold-bright);
 	}
 
+	:global([data-theme='light']) .item-pct.is-gold {
+		color: var(--gold);
+	}
+
 	.item-kind {
 		font-size: 11px;
 		color: var(--text-muted);
@@ -445,8 +533,20 @@
 			animation: none;
 		}
 
-		.palette-item.active {
-			transform: none;
+		.palette-item {
+			transition: none;
+		}
+	}
+
+	@media (prefers-reduced-transparency: reduce) {
+		.palette-overlay {
+			backdrop-filter: none;
+			-webkit-backdrop-filter: none;
+			background: rgba(0, 0, 0, 0.82);
+		}
+
+		:global([data-theme='light']) .palette-overlay {
+			background: rgba(24, 24, 27, 0.62);
 		}
 	}
 </style>

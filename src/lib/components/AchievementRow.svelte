@@ -302,10 +302,10 @@
 						{isMasked ? $i18n.t('game.secretAchievement') : ach.name || ach.key}
 					</span>
 					{#if pinned}
-						<span class="pin-mark" aria-label={$i18n.t('hud.pin')}>
+						<span class="pin-mark" aria-label={$i18n.t('hud.pin')} title={$i18n.t('hud.pin')}>
 							<svg
-								width="11"
-								height="11"
+								width="12"
+								height="12"
 								viewBox="0 0 24 24"
 								fill="currentColor"
 								aria-hidden="true"
@@ -765,10 +765,10 @@
 	}
 
 	.ach-card.jump-flash {
-		animation: kuroFlash 1.8s var(--ease-out);
+		animation: achRowFlash 1.8s var(--ease-out);
 	}
 
-	@keyframes kuroFlash {
+	@keyframes achRowFlash {
 		0% {
 			background: var(--accent-soft, rgba(255, 255, 255, 0.14));
 			border-color: var(--accent-border, rgba(255, 255, 255, 0.48));
@@ -834,8 +834,13 @@
 	}
 
 	.card-icon img.muted {
-		opacity: 0.4;
-		filter: grayscale(0.75);
+		opacity: 0.52;
+		filter: grayscale(0.68);
+	}
+
+	:global([data-theme='light']) .card-icon img.muted {
+		opacity: 0.65;
+		filter: grayscale(0.58);
 	}
 
 	.ach-card.is-archived:not(.is-unlocked) .card-icon {
@@ -977,6 +982,8 @@
 	.pin-mark {
 		color: var(--accent);
 		display: inline-flex;
+		align-items: center;
+		justify-content: center;
 		flex-shrink: 0;
 	}
 
@@ -1004,11 +1011,17 @@
 	}
 
 	.micro-tag {
+		display: inline-flex;
+		align-items: center;
+		height: 20px;
+		padding: 0 8px;
 		font-size: 10.5px;
 		font-weight: 500;
-		padding: 1px 7px;
+		line-height: 1;
+		white-space: nowrap;
 		border-radius: var(--radius-pill);
-		background: var(--bg-floating-solid);
+		background: var(--bg-base);
+		border: 1px solid var(--border-subtle);
 		color: var(--text-secondary);
 	}
 
@@ -1021,10 +1034,11 @@
 
 	.card-progress-track {
 		flex: 1;
-		max-width: 160px;
-		height: 3px;
+		min-width: 48px;
+		max-width: 168px;
+		height: 4px;
 		border-radius: var(--radius-pill);
-		background: var(--bg-floating-solid);
+		background: color-mix(in srgb, var(--text-primary) 12%, transparent);
 		overflow: hidden;
 	}
 
@@ -1037,28 +1051,34 @@
 
 	.card-progress-val {
 		font-size: 11px;
-		color: var(--text-muted);
+		font-weight: 500;
+		color: var(--text-secondary);
+		white-space: nowrap;
+		flex-shrink: 0;
 	}
 
 	.card-note {
 		margin-top: 3px;
 		padding: 3px 8px;
 		border-radius: 6px;
-		border: none;
-		background: var(--bg-floating-solid);
+		border: 1px solid var(--border-subtle);
+		background: var(--bg-base);
 		color: var(--text-secondary);
 		font-size: 11.5px;
 		text-align: left;
 		width: fit-content;
 		max-width: 100%;
+		overflow-wrap: anywhere;
 		cursor: pointer;
 		transition:
 			background var(--dur-fast, 140ms) var(--ease-out),
+			border-color var(--dur-fast, 140ms) var(--ease-out),
 			color var(--dur-fast, 140ms) var(--ease-out);
 	}
 
 	.card-note:hover {
 		background: var(--surface-hover);
+		border-color: var(--border-hover);
 		color: var(--text-primary);
 	}
 
@@ -1129,7 +1149,7 @@
 	}
 
 	.icon-btn:hover {
-		background: var(--bg-floating-solid);
+		background: var(--bg-base);
 		color: var(--text-primary);
 	}
 
@@ -1143,6 +1163,7 @@
 		top: calc(100% + 6px);
 		right: 0;
 		min-width: 170px;
+		max-width: calc(100vw - 32px);
 		background: var(--bg-surface-elevated);
 		border: 1px solid var(--border-hover);
 		border-radius: 12px;
@@ -1154,6 +1175,10 @@
 		z-index: 60;
 		transform-origin: top right;
 		animation: menuIn var(--dur-fast, 160ms) var(--ease-out);
+	}
+
+	:global([data-theme='light']) .row-menu {
+		background: var(--bg-surface);
 	}
 
 	.row-menu-item {
@@ -1182,6 +1207,7 @@
 	}
 
 	.row-menu-item.is-checked {
+		background: var(--accent-soft);
 		color: var(--accent);
 		font-weight: 600;
 	}
@@ -1228,7 +1254,7 @@
 		padding: 0 11px;
 		border-radius: var(--radius-pill);
 		border: 1px solid var(--border-subtle);
-		background: var(--bg-floating-solid);
+		background: var(--bg-base);
 		color: var(--text-secondary);
 		font-size: 11.5px;
 		font-weight: 500;
@@ -1252,7 +1278,7 @@
 		padding: 0 10px;
 		border-radius: 8px;
 		border: 1px solid var(--border-subtle);
-		background: var(--bg-floating-solid);
+		background: var(--bg-base);
 		color: var(--text-primary);
 		font-size: 12px;
 		outline: none;
@@ -1303,6 +1329,20 @@
 		.card-actions {
 			opacity: 1;
 			pointer-events: auto;
+		}
+	}
+
+	@media (max-width: 520px) {
+		.ach-card-main {
+			flex-wrap: wrap;
+		}
+
+		.card-actions {
+			width: 100%;
+			justify-content: flex-end;
+			margin-left: 0;
+			padding-top: 6px;
+			border-top: 1px solid var(--border-subtle);
 		}
 	}
 

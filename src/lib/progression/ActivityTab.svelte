@@ -302,7 +302,8 @@
 		if (curveChart.points.length === 0) return;
 		const svg = event.currentTarget as SVGSVGElement;
 		const rect = svg.getBoundingClientRect();
-		const relX = event.clientX - rect.left;
+		const scaleX = rect.width > 0 ? curveChart.width / rect.width : 1;
+		const relX = (event.clientX - rect.left) * scaleX;
 
 		let nearestIdx = 0;
 		let minDist = Infinity;
@@ -328,7 +329,7 @@
 		hideTooltip();
 	}
 
-	// --- Kuro-style Playtime / Achievements by Game ---
+	// --- Playtime / Achievements by Game ---
 	interface GameBreakdownRow {
 		game: Game;
 		playtimeSeconds: number;
@@ -450,12 +451,12 @@
 	function showTooltip(e: MouseEvent, title: string, value: string, sub = '', list: string[] = []) {
 		const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
 		const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
-		const approxW = 240;
-		const approxH = list.length > 0 ? 180 : 88;
-		const x =
-			e.clientX + 14 + approxW > vw ? Math.max(12, e.clientX - approxW - 14) : e.clientX + 14;
-		const y =
-			e.clientY + 14 + approxH > vh ? Math.max(12, e.clientY - approxH - 14) : e.clientY + 14;
+		const approxW = 272;
+		const approxH = list.length > 0 ? 196 : 96;
+		const rawX = e.clientX + 14 + approxW > vw ? e.clientX - approxW - 14 : e.clientX + 14;
+		const rawY = e.clientY + 14 + approxH > vh ? e.clientY - approxH - 14 : e.clientY + 14;
+		const x = Math.max(12, Math.min(vw - approxW - 12, rawX));
+		const y = Math.max(12, Math.min(vh - approxH - 12, rawY));
 		tooltip = { show: true, x, y, title, value, sub, list };
 	}
 
@@ -466,7 +467,7 @@
 
 <div class="activity-tab">
 	{#if tooltip.show}
-		<div class="kuro-tooltip" style:left="{tooltip.x}px" style:top="{tooltip.y}px" role="status">
+		<div class="chart-tooltip" style:left="{tooltip.x}px" style:top="{tooltip.y}px" role="status">
 			<div class="tooltip-title">{tooltip.title}</div>
 			<div class="tooltip-value tabular-nums">{tooltip.value}</div>
 			{#if tooltip.sub}
@@ -651,7 +652,7 @@
 					onmouseleave={handleCurveMouseLeave}
 				>
 					<defs>
-						<linearGradient id="kuro-curve-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+						<linearGradient id="activity-curve-grad" x1="0%" y1="0%" x2="0%" y2="100%">
 							<stop offset="0%" stop-color="var(--accent)" stop-opacity="0.22" />
 							<stop offset="100%" stop-color="var(--accent)" stop-opacity="0" />
 						</linearGradient>
@@ -693,7 +694,7 @@
 					{/each}
 
 					<!-- Area fill & crisp 2px white line -->
-					<path d={curveChart.areaPath} fill="url(#kuro-curve-grad)" />
+					<path d={curveChart.areaPath} fill="url(#activity-curve-grad)" />
 					<path d={curveChart.linePath} class="curve-line" />
 
 					<!-- Sparse points when <= 36 points -->
@@ -722,7 +723,7 @@
 		</div>
 	</BentoCard>
 
-	<!-- Kuro-style Playtime / Achievements by Game BentoCard -->
+	<!-- Playtime / Achievements by Game BentoCard -->
 	<BentoCard
 		title={$i18n.t('progression.gamesBreakdownTitle')}
 		subtitle={breakdownMode === 'playtime'
@@ -743,7 +744,7 @@
 		{#if gameBreakdown.rows.length === 0}
 			<div class="empty-state">{$i18n.t('stats.notEnoughData')}</div>
 		{:else}
-			<!-- Top Visual: SVG Vertical Rounded Bars with Diagonal Kuro Hatch Pattern -->
+			<!-- Top Visual: SVG Vertical Rounded Bars with Diagonal Hatch Pattern -->
 			<div class="hatch-chart-wrap" bind:clientWidth={barContainerWidth}>
 				<svg
 					class="hatch-svg"
@@ -755,7 +756,7 @@
 				>
 					<defs>
 						<pattern
-							id="kuro-hatch"
+							id="activity-hatch"
 							width="10"
 							height="10"
 							patternUnits="userSpaceOnUse"
@@ -765,7 +766,7 @@
 							<line x1="0" y1="0" x2="0" y2="10" class="hatch-line" stroke-width="2.5" />
 						</pattern>
 						<pattern
-							id="kuro-hatch-peak"
+							id="activity-hatch-peak"
 							width="10"
 							height="10"
 							patternUnits="userSpaceOnUse"
@@ -850,7 +851,7 @@
 								height={barH}
 								rx="8"
 								ry="8"
-								fill={isPeak || isHovered ? 'url(#kuro-hatch-peak)' : 'url(#kuro-hatch)'}
+								fill={isPeak || isHovered ? 'url(#activity-hatch-peak)' : 'url(#activity-hatch)'}
 								class="hatch-bar-rect"
 							/>
 							<text
@@ -951,7 +952,7 @@
 	}
 
 	/* --- Floating Tooltip --- */
-	.kuro-tooltip {
+	.chart-tooltip {
 		position: fixed;
 		z-index: 950;
 		pointer-events: none;
@@ -1086,7 +1087,8 @@
 
 	.heatmap-scroll {
 		overflow-x: auto;
-		padding-bottom: 4px;
+		padding: 4px 4px 8px;
+		margin: -4px -4px -4px;
 	}
 
 	.heatmap-board {
@@ -1261,7 +1263,7 @@
 		stroke-width: 2;
 	}
 
-	/* --- Kuro Hatch Vertical Bars --- */
+	/* --- Diagonal Hatch Vertical Bars --- */
 	.hatch-chart-wrap {
 		width: 100%;
 		min-width: 0;
@@ -1273,7 +1275,7 @@
 	}
 
 	.hatch-bg {
-		fill: #2a2a2a;
+		fill: var(--bg-surface-elevated);
 	}
 
 	.hatch-line {
@@ -1281,15 +1283,11 @@
 	}
 
 	.hatch-peak-bg {
-		fill: color-mix(in srgb, var(--accent) 68%, var(--bg-base));
+		fill: color-mix(in srgb, var(--accent) 26%, var(--bg-surface));
 	}
 
 	.hatch-peak-line {
 		stroke: var(--accent);
-	}
-
-	:global([data-theme='light']) .hatch-bg {
-		fill: #e4e4e7;
 	}
 
 	:global([data-theme='light']) .hatch-line {
@@ -1442,7 +1440,7 @@
 		width: 100%;
 		height: 4px;
 		border-radius: var(--radius-pill);
-		background: var(--bg-floating-solid);
+		background: color-mix(in srgb, var(--text-primary) 13%, transparent);
 		overflow: hidden;
 	}
 
@@ -1464,6 +1462,7 @@
 		gap: 10px;
 		flex-shrink: 0;
 		min-width: 110px;
+		white-space: nowrap;
 	}
 
 	.row-primary-val {
@@ -1542,7 +1541,7 @@
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.kuro-tooltip,
+		.chart-tooltip,
 		.breakdown-list {
 			animation: none;
 		}

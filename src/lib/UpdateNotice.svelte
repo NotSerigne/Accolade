@@ -10,6 +10,8 @@
 				$updateState.status === 'ready' ||
 				$updateState.status === 'error')
 	);
+
+	let clampedProgress = $derived(Math.max(0, Math.min(100, $updateState.progress ?? 0)));
 </script>
 
 {#if visible}
@@ -45,8 +47,14 @@
 				</div>
 			{:else if $updateState.status === 'downloading'}
 				<p class="update-title">{$i18n.t('update.downloading')}</p>
-				<div class="update-progress-track">
-					<div class="update-progress-fill" style:width="{$updateState.progress ?? 0}%"></div>
+				<div
+					class="update-progress-track"
+					role="progressbar"
+					aria-valuenow={Math.round(clampedProgress)}
+					aria-valuemin={0}
+					aria-valuemax={100}
+				>
+					<div class="update-progress-fill" style:width="{clampedProgress}%"></div>
 				</div>
 			{:else if $updateState.status === 'ready'}
 				<p class="update-title">{$i18n.t('update.ready')}</p>
@@ -73,11 +81,13 @@
 		align-items: flex-start;
 		max-width: 340px;
 		padding: 16px;
-		background: var(--bg-surface);
+		background: var(--bg-floating);
+		backdrop-filter: blur(18px) saturate(140%);
+		-webkit-backdrop-filter: blur(18px) saturate(140%);
 		border: 1px solid var(--border-hover);
 		border-radius: var(--radius-lg);
 		box-shadow: var(--shadow-modal);
-		animation: update-slide-in 0.28s var(--ease-out);
+		animation: update-slide-in var(--dur-slow) var(--ease-out);
 	}
 
 	@keyframes update-slide-in {
@@ -100,6 +110,7 @@
 		height: 32px;
 		border-radius: 50%;
 		background: var(--bg-surface-elevated);
+		border: 1px solid var(--border-subtle);
 		color: var(--text-primary);
 	}
 
@@ -113,6 +124,7 @@
 		font-size: 13px;
 		font-weight: 600;
 		color: var(--text-primary);
+		font-variant-numeric: tabular-nums;
 	}
 
 	.update-title.error {
@@ -122,7 +134,9 @@
 	.update-notes {
 		margin: 6px 0 0;
 		font-size: 12px;
+		line-height: 1.45;
 		color: var(--text-secondary);
+		font-variant-numeric: tabular-nums;
 		max-height: 80px;
 		overflow-y: auto;
 		white-space: pre-line;
@@ -143,8 +157,9 @@
 		font-weight: 600;
 		cursor: pointer;
 		transition:
-			background 0.15s var(--ease-out),
-			opacity 0.15s var(--ease-out);
+			background var(--dur-med) var(--ease-out),
+			color var(--dur-med) var(--ease-out),
+			opacity var(--dur-med) var(--ease-out);
 	}
 
 	.update-btn.primary {
@@ -170,14 +185,37 @@
 		margin-top: 10px;
 		height: 4px;
 		border-radius: var(--radius-pill);
-		background: var(--bg-floating-solid);
+		background: var(--border-hover);
 		overflow: hidden;
 	}
 
 	.update-progress-fill {
 		height: 100%;
 		border-radius: var(--radius-pill);
-		background: var(--text-primary);
-		transition: width 0.2s var(--ease-out);
+		background: var(--accent);
+		transition: width var(--dur-slow) var(--ease-out);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.update-toast {
+			animation: none;
+		}
+
+		.update-btn,
+		.update-progress-fill {
+			transition-duration: 0.01ms;
+		}
+	}
+
+	@media (prefers-reduced-transparency: reduce) {
+		.update-toast {
+			background: var(--bg-floating-solid);
+			backdrop-filter: none;
+			-webkit-backdrop-filter: none;
+		}
+
+		:global([data-theme='light']) .update-toast {
+			background: var(--bg-surface);
+		}
 	}
 </style>

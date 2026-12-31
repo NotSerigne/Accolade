@@ -504,20 +504,44 @@
 		>
 			<div class="fastest-grid">
 				{#each fastestGames as game (game.id)}
+					{@const fastestIconUrl = getGameIcon(game)}
 					<button type="button" class="fastest-item" onclick={() => openGame(game.id)}>
-						<img
-							src={getGameIcon(game)}
-							alt={game.name}
-							class="fastest-icon"
-							loading="lazy"
-							decoding="async"
-							onerror={(e) => {
-								const t = e.currentTarget as HTMLImageElement;
-								if (game.steam_id && !t.src.includes('header.jpg')) {
-									t.src = `https://cdn.cloudflare.steamstatic.com/steam/apps/${game.steam_id}/header.jpg`;
-								}
-							}}
-						/>
+						{#if fastestIconUrl}
+							<img
+								src={fastestIconUrl}
+								alt={game.name}
+								class="fastest-icon"
+								loading="lazy"
+								decoding="async"
+								onerror={(e) => {
+									const t = e.currentTarget as HTMLImageElement;
+									if (game.steam_id && !t.src.includes('header.jpg')) {
+										t.src = `https://cdn.cloudflare.steamstatic.com/steam/apps/${game.steam_id}/header.jpg`;
+									} else {
+										t.style.display = 'none';
+									}
+								}}
+							/>
+						{:else}
+							<div class="fastest-icon icon-fallback" aria-hidden="true">
+								<svg
+									width="16"
+									height="16"
+									viewBox="0 0 24 24"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="2"
+									stroke-linecap="round"
+									stroke-linejoin="round"
+								>
+									<line x1="6" y1="12" x2="10" y2="12" />
+									<line x1="8" y1="10" x2="8" y2="14" />
+									<line x1="15" y1="13" x2="15.01" y2="13" />
+									<line x1="18" y1="11" x2="18.01" y2="11" />
+									<rect x="2" y="6" width="20" height="12" rx="4" />
+								</svg>
+							</div>
+						{/if}
 						<div class="fastest-info">
 							<span class="fastest-name">{game.name}</span>
 							<div class="fastest-meta">
@@ -542,20 +566,44 @@
 			{#key sortBy}
 				<div class="games-list">
 					{#each sortedGames as game (game.id)}
+						{@const gameIconUrl = getGameIcon(game)}
 						<button type="button" class="game-row" onclick={() => openGame(game.id)}>
-							<img
-								src={getGameIcon(game)}
-								alt={game.name}
-								class="game-icon"
-								loading="lazy"
-								decoding="async"
-								onerror={(e) => {
-									const t = e.currentTarget as HTMLImageElement;
-									if (game.steam_id && !t.src.includes('header.jpg')) {
-										t.src = `https://cdn.cloudflare.steamstatic.com/steam/apps/${game.steam_id}/header.jpg`;
-									}
-								}}
-							/>
+							{#if gameIconUrl}
+								<img
+									src={gameIconUrl}
+									alt={game.name}
+									class="game-icon"
+									loading="lazy"
+									decoding="async"
+									onerror={(e) => {
+										const t = e.currentTarget as HTMLImageElement;
+										if (game.steam_id && !t.src.includes('header.jpg')) {
+											t.src = `https://cdn.cloudflare.steamstatic.com/steam/apps/${game.steam_id}/header.jpg`;
+										} else {
+											t.style.display = 'none';
+										}
+									}}
+								/>
+							{:else}
+								<div class="game-icon icon-fallback" aria-hidden="true">
+									<svg
+										width="16"
+										height="16"
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="2"
+										stroke-linecap="round"
+										stroke-linejoin="round"
+									>
+										<line x1="6" y1="12" x2="10" y2="12" />
+										<line x1="8" y1="10" x2="8" y2="14" />
+										<line x1="15" y1="13" x2="15.01" y2="13" />
+										<line x1="18" y1="11" x2="18.01" y2="11" />
+										<rect x="2" y="6" width="20" height="12" rx="4" />
+									</svg>
+								</div>
+							{/if}
 
 							<div class="game-main">
 								<div class="game-head">
@@ -1384,7 +1432,7 @@
 		margin: 4px 0;
 	}
 
-	/* ── Backlog Roulette Modal (Kuro Monochrome) ── */
+	/* ── Backlog Roulette Modal (Monochrome) ── */
 	.sr-only {
 		position: absolute;
 		width: 1px;
@@ -1395,6 +1443,13 @@
 		clip: rect(0, 0, 0, 0);
 		white-space: nowrap;
 		border: 0;
+	}
+
+	.icon-fallback {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		color: var(--text-muted);
 	}
 
 	.roulette-overlay {
@@ -1425,6 +1480,8 @@
 		position: relative;
 		z-index: 1;
 		width: min(540px, 100%);
+		max-height: calc(100vh - 48px);
+		overflow-y: auto;
 		background: var(--bg-surface);
 		border: 1px solid var(--border-subtle);
 		border-radius: var(--radius-xl);
@@ -1806,6 +1863,14 @@
 		}
 		to {
 			transform: rotate(360deg);
+		}
+	}
+
+	@media (prefers-reduced-transparency: reduce) {
+		.roulette-overlay {
+			background: rgba(0, 0, 0, 0.92);
+			backdrop-filter: none;
+			-webkit-backdrop-filter: none;
 		}
 	}
 

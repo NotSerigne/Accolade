@@ -990,7 +990,7 @@
 												onerror={() => markFailedArtwork(expCover)}
 											/>
 										{:else}
-											<span class="list-cover-fallback" aria-hidden="true">
+											<span class="inline-preview-fallback" aria-hidden="true">
 												{getMonogram(expandedGame.name || expandedGame.id)}
 											</span>
 										{/if}
@@ -1017,6 +1017,7 @@
 													class="inline-progress-fill"
 													class:is-gold={expGold}
 													style:width="{expPct}%"
+													style:min-width={expPct > 0 ? '5px' : '0'}
 												></div>
 											</div>
 											<span class="inline-progress-label tabular-nums" class:is-gold={expGold}>
@@ -1153,10 +1154,11 @@
 									class="list-progress-fill"
 									class:is-gold={isPlatinum || pct >= 100}
 									style:width="{isPlatinum ? 100 : pct}%"
+									style:min-width={(isPlatinum ? 100 : pct) > 0 ? '5px' : '0'}
 								></div>
 							</div>
 							<span class="list-pct tabular-nums" class:is-gold={isPlatinum || pct >= 100}>
-								{isPlatinum ? 100 : pct}%
+								{Math.round(isPlatinum ? 100 : pct)}%
 							</span>
 						</div>
 
@@ -1196,6 +1198,7 @@
 												class="inline-progress-fill"
 												class:is-gold={listGold}
 												style:width="{listPct}%"
+												style:min-width={listPct > 0 ? '5px' : '0'}
 											></div>
 										</div>
 										<span class="inline-progress-label tabular-nums" class:is-gold={listGold}>
@@ -1462,7 +1465,7 @@
 		position: relative;
 		display: inline-flex;
 		align-items: center;
-		height: 36px;
+		height: 38px;
 		width: 210px;
 		border-radius: var(--radius-pill);
 		background: var(--bg-surface);
@@ -1566,7 +1569,7 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
-		height: 36px;
+		height: 38px;
 		padding: 0 14px;
 		border-radius: var(--radius-pill);
 		border: 1px solid var(--border-subtle);
@@ -1668,6 +1671,7 @@
 		grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
 		gap: 22px 18px;
 		align-items: start;
+		padding: 4px 0 12px;
 	}
 
 	@keyframes drawerIn {
@@ -1759,7 +1763,7 @@
 		display: flex;
 		align-items: stretch;
 		gap: 22px;
-		padding: 20px 54px 20px 20px;
+		padding: 20px 56px 20px 20px;
 	}
 
 	.inline-preview-cover {
@@ -1781,7 +1785,26 @@
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
+		object-position: center;
 		display: block;
+	}
+
+	.inline-preview-fallback {
+		width: 100%;
+		height: 100%;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		font-size: 26px;
+		font-weight: 800;
+		letter-spacing: -0.04em;
+		color: rgba(255, 255, 255, 0.24);
+		background: linear-gradient(160deg, #2a2a2a 0%, #171717 100%);
+	}
+
+	:global([data-theme='light']) .inline-preview-fallback {
+		color: rgba(24, 24, 27, 0.22);
+		background: linear-gradient(160deg, var(--bg-surface-elevated) 0%, #dcdce0 100%);
 	}
 
 	.inline-preview-main {
@@ -1837,7 +1860,7 @@
 	}
 
 	.inline-pill.is-tag {
-		background: var(--accent-soft);
+		background: color-mix(in srgb, var(--accent) 14%, var(--bg-surface));
 		border-color: var(--accent-border);
 		color: var(--text-primary);
 	}
@@ -1847,6 +1870,7 @@
 		align-items: center;
 		gap: 12px;
 		max-width: 520px;
+		min-width: 0;
 	}
 
 	.inline-preview-progress.is-compact {
@@ -1859,7 +1883,7 @@
 		flex: 1;
 		height: 5px;
 		border-radius: var(--radius-pill);
-		background: var(--bg-floating-solid);
+		background: color-mix(in srgb, var(--text-primary) 13%, transparent);
 		overflow: hidden;
 	}
 
@@ -1871,7 +1895,7 @@
 	}
 
 	.inline-progress-fill.is-gold {
-		background: var(--gold);
+		background: var(--gold-bright);
 	}
 
 	.inline-progress-label {
@@ -1879,10 +1903,15 @@
 		font-weight: 600;
 		color: var(--text-secondary);
 		white-space: nowrap;
+		flex-shrink: 0;
 	}
 
 	.inline-progress-label.is-gold {
 		color: var(--gold-bright);
+	}
+
+	:global([data-theme='light']) .inline-progress-label.is-gold {
+		color: var(--gold);
 	}
 
 	.inline-preview-footer {
@@ -1932,6 +1961,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
+		padding: 2px 0 12px;
 	}
 
 	.list-row {
@@ -1948,10 +1978,11 @@
 		text-align: left;
 		cursor: pointer;
 		content-visibility: auto;
-		contain-intrinsic-size: 0 56px;
+		contain-intrinsic-size: 0 72px;
 		transition:
 			background var(--dur-fast) var(--ease-out),
 			border-color var(--dur-fast) var(--ease-out),
+			box-shadow var(--dur-fast) var(--ease-out),
 			transform var(--dur-fast) var(--ease-out);
 	}
 
@@ -1970,10 +2001,12 @@
 	.list-row.is-selected {
 		background: var(--bg-surface-elevated);
 		border-color: var(--accent);
+		box-shadow: 0 0 0 1px var(--accent);
 	}
 
 	.list-row.is-selected.is-completed {
 		border-color: var(--gold);
+		box-shadow: 0 0 0 1px var(--gold);
 	}
 
 	.list-cover {
@@ -1982,6 +2015,7 @@
 		border-radius: 6px;
 		overflow: hidden;
 		background: var(--bg-floating-solid);
+		box-shadow: 0 0 0 1px var(--border-subtle);
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -1992,13 +2026,14 @@
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
+		object-position: center;
 		display: block;
 	}
 
 	.list-cover-fallback {
 		font-size: 11px;
 		font-weight: 700;
-		color: var(--text-muted);
+		color: var(--text-secondary);
 	}
 
 	.list-title-col {
@@ -2008,6 +2043,7 @@
 	}
 
 	.list-title {
+		min-width: 0;
 		font-size: 13.5px;
 		font-weight: 600;
 		color: var(--text-primary);
@@ -2028,13 +2064,14 @@
 		display: flex;
 		align-items: center;
 		gap: 10px;
+		min-width: 0;
 	}
 
 	.list-progress-track {
 		flex: 1;
-		height: 4px;
+		height: 5px;
 		border-radius: var(--radius-pill);
-		background: var(--bg-floating-solid);
+		background: color-mix(in srgb, var(--text-primary) 13%, transparent);
 		overflow: hidden;
 	}
 
@@ -2046,19 +2083,24 @@
 	}
 
 	.list-progress-fill.is-gold {
-		background: var(--gold);
+		background: var(--gold-bright);
 	}
 
 	.list-pct {
 		font-size: 12px;
 		font-weight: 600;
 		color: var(--text-secondary);
-		min-width: 36px;
+		min-width: 38px;
+		flex-shrink: 0;
 		text-align: right;
 	}
 
 	.list-pct.is-gold {
 		color: var(--gold-bright);
+	}
+
+	:global([data-theme='light']) .list-pct.is-gold {
+		color: var(--gold);
 	}
 
 	.list-date {
@@ -2114,6 +2156,30 @@
 		color: var(--text-primary);
 		background: var(--surface-hover);
 		border-color: var(--border-hover);
+	}
+
+	@media (prefers-reduced-transparency: reduce) {
+		.hero-icon-btn.is-favorited,
+		.hero-icon-btn.is-favorited:hover {
+			background: color-mix(in srgb, var(--accent) 16%, var(--bg-surface));
+		}
+
+		.inline-preview-bg {
+			opacity: 0.14;
+		}
+
+		:global([data-theme='light']) .inline-preview-bg {
+			opacity: 0.08;
+		}
+
+		.inline-preview-scrim {
+			background: linear-gradient(
+				90deg,
+				var(--bg-surface) 0%,
+				color-mix(in srgb, var(--bg-surface) 94%, transparent) 44%,
+				color-mix(in srgb, var(--bg-surface) 88%, transparent) 100%
+			);
+		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {

@@ -63,13 +63,20 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 4px;
-		padding: 4px;
+		padding: 5px 6px;
 		border-radius: var(--radius-pill);
 		background: var(--bg-surface);
 		border: 1px solid var(--border-subtle);
+		min-width: 0;
 		max-width: 100%;
 		overflow-x: auto;
+		overscroll-behavior-x: contain;
+		-webkit-overflow-scrolling: touch;
 		scrollbar-width: none;
+	}
+
+	.filter-pills.is-sm {
+		padding: 4px 5px;
 	}
 
 	.filter-pills::-webkit-scrollbar {
@@ -95,6 +102,7 @@
 		color: var(--text-secondary);
 		font-size: 13px;
 		font-weight: 500;
+		line-height: 1;
 		white-space: nowrap;
 		cursor: pointer;
 		flex-shrink: 0;
@@ -111,6 +119,10 @@
 		font-size: 12px;
 	}
 
+	.pill-btn:focus-visible {
+		outline-offset: 1px;
+	}
+
 	.pill-btn:hover:not(.active) {
 		background: var(--surface-hover);
 		color: var(--text-primary);
@@ -120,7 +132,7 @@
 		background: var(--active-bg);
 		color: var(--active-text);
 		font-weight: 600;
-		box-shadow: 0 2px 8px var(--accent-glow);
+		box-shadow: 0 1px 4px var(--accent-glow);
 	}
 
 	.pill-count {
@@ -131,17 +143,23 @@
 	}
 
 	.pill-btn.active .pill-count {
-		color: color-mix(in srgb, var(--active-text) 72%, transparent);
+		color: color-mix(in srgb, var(--active-text) 78%, transparent);
 	}
 
 	.pill-suffix {
 		font-size: 11px;
-		opacity: 0.75;
+		color: var(--text-muted);
+		transition: color var(--dur-fast) var(--ease-out);
+	}
+
+	.pill-btn.active .pill-suffix {
+		color: color-mix(in srgb, var(--active-text) 78%, transparent);
 	}
 
 	@media (prefers-reduced-motion: reduce) {
 		.pill-btn,
-		.pill-count {
+		.pill-count,
+		.pill-suffix {
 			transition: none;
 		}
 	}

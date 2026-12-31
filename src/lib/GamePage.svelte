@@ -1193,9 +1193,9 @@
 											{progress.unlockedBase} / {progress.totalBase} • {platinumPctDisplay}%
 										</span>
 									</div>
-									<div class="kuro-track">
+									<div class="progress-track">
 										<div
-											class="kuro-fill"
+											class="progress-fill"
 											class:is-gold={isPlatinum}
 											style:width="{progress.platinumPct}%"
 										></div>
@@ -1212,9 +1212,9 @@
 											{progress.unlockedAll} / {progress.totalAll} • {globalPctDisplay}%
 										</span>
 									</div>
-									<div class="kuro-track">
+									<div class="progress-track">
 										<div
-											class="kuro-fill"
+											class="progress-fill"
 											class:is-gold={globalPctDisplay === 100}
 											style:width="{progress.globalPct}%"
 										></div>
@@ -1222,9 +1222,9 @@
 								</div>
 							</div>
 						{:else}
-							<div class="kuro-track">
+							<div class="progress-track">
 								<div
-									class="kuro-fill"
+									class="progress-fill"
 									class:is-gold={isPlatinum}
 									style:width="{progress.platinumPct}%"
 								></div>
@@ -1637,11 +1637,11 @@
 						</button>
 
 						{#if exportMenuOpen}
-							<div class="kuro-menu is-left" role="menu">
+							<div class="popover-menu is-left" role="menu">
 								<button
 									type="button"
 									role="menuitem"
-									class="kuro-menu-item"
+									class="popover-menu-item"
 									onclick={() => void handleExportGame()}
 								>
 									<span>{$i18n.t('game.exportJson')}</span>
@@ -1649,16 +1649,16 @@
 								<button
 									type="button"
 									role="menuitem"
-									class="kuro-menu-item"
+									class="popover-menu-item"
 									onclick={() => void handleExportGamePdf()}
 								>
 									<span>{$i18n.t('game.exportPdf')}</span>
 								</button>
-								<div class="kuro-menu-sep" role="separator"></div>
+								<div class="popover-menu-sep" role="separator"></div>
 								<button
 									type="button"
 									role="menuitem"
-									class="kuro-menu-item"
+									class="popover-menu-item"
 									onclick={() => {
 										exportMenuOpen = false;
 										void openProfilesFolder();
@@ -1934,14 +1934,14 @@
 									</button>
 
 									{#if markersMenuOpen}
-										<div class="kuro-menu" role="menu">
+										<div class="popover-menu" role="menu">
 											{#each ACHIEVEMENT_TAG_KEYS as tagKey (tagKey)}
 												{@const active = activeAchTagFilter === tagKey}
 												<button
 													type="button"
 													role="menuitemradio"
 													aria-checked={active}
-													class="kuro-menu-item"
+													class="popover-menu-item"
 													class:active
 													onclick={() => {
 														activeAchTagFilter = active ? 'all' : tagKey;
@@ -1949,17 +1949,17 @@
 													}}
 												>
 													<span>{tagLabels[tagKey]}</span>
-													<span class="kuro-menu-count tabular-nums"
+													<span class="popover-menu-count tabular-nums"
 														>{achTagStats.total[tagKey]}</span
 													>
 												</button>
 											{/each}
 											{#if activeAchTagFilter !== 'all'}
-												<div class="kuro-menu-sep" role="separator"></div>
+												<div class="popover-menu-sep" role="separator"></div>
 												<button
 													type="button"
 													role="menuitem"
-													class="kuro-menu-item is-muted"
+													class="popover-menu-item is-muted"
 													onclick={() => {
 														activeAchTagFilter = 'all';
 														markersMenuOpen = false;
@@ -1973,15 +1973,29 @@
 								</div>
 
 								<div class="sort-group">
-									<select
-										class="sort-select"
-										aria-label={$i18n.t('games.sort.label')}
-										bind:value={sort}
-									>
-										<option value="rarity">{$i18n.t('game.sort.rarity')}</option>
-										<option value="date">{$i18n.t('game.sort.date')}</option>
-										<option value="name">{$i18n.t('game.sort.name')}</option>
-									</select>
+									<div class="sort-select-wrap">
+										<select
+											class="sort-select"
+											aria-label={$i18n.t('games.sort.label')}
+											bind:value={sort}
+										>
+											<option value="rarity">{$i18n.t('game.sort.rarity')}</option>
+											<option value="date">{$i18n.t('game.sort.date')}</option>
+											<option value="name">{$i18n.t('game.sort.name')}</option>
+										</select>
+										<svg
+											class="sort-chevron"
+											width="11"
+											height="11"
+											viewBox="0 0 24 24"
+											fill="none"
+											stroke="currentColor"
+											stroke-width="2.4"
+											aria-hidden="true"
+										>
+											<polyline points="6 9 12 15 18 9" />
+										</svg>
+									</div>
 
 									<button
 										type="button"
@@ -2196,6 +2210,12 @@
 		justify-content: space-between;
 		gap: 10px;
 		flex-wrap: wrap;
+		min-width: 0;
+		max-width: 100%;
+	}
+
+	.game-action-bar:has([aria-expanded='true']) {
+		z-index: 65;
 	}
 
 	.action-bar-left,
@@ -2204,10 +2224,17 @@
 		align-items: center;
 		gap: 8px;
 		flex-wrap: wrap;
+		min-width: 0;
 	}
 
 	.action-bar-right {
 		margin-left: auto;
+	}
+
+	@media (max-width: 560px) {
+		.action-bar-right {
+			margin-left: 0;
+		}
 	}
 
 	.action-pill {
@@ -2462,7 +2489,7 @@
 		height: 26px;
 		padding: 0 4px 0 10px;
 		border-radius: var(--radius-pill);
-		background: var(--bg-floating-solid);
+		background: var(--bg-base);
 		border: 1px solid var(--border-hover);
 		transform-origin: left center;
 		animation: menuIn var(--dur-fast, 160ms) var(--ease-out);
@@ -2540,8 +2567,8 @@
 		height: 24px;
 		padding: 0 10px;
 		border-radius: var(--radius-pill);
-		background: rgba(234, 179, 8, 0.12);
-		border: 1px solid rgba(234, 179, 8, 0.28);
+		background: color-mix(in srgb, var(--gold) 12%, transparent);
+		border: 1px solid color-mix(in srgb, var(--gold) 30%, transparent);
 		color: var(--gold);
 		font-size: 11px;
 		font-weight: 600;
@@ -2614,22 +2641,22 @@
 		color: var(--gold);
 	}
 
-	.kuro-track {
+	.progress-track {
 		width: 100%;
-		height: 4px;
+		height: 5px;
 		border-radius: var(--radius-pill);
-		background: var(--bg-floating-solid);
+		background: color-mix(in srgb, var(--text-primary) 12%, transparent);
 		overflow: hidden;
 	}
 
-	.kuro-fill {
+	.progress-fill {
 		height: 100%;
 		border-radius: inherit;
 		background: var(--accent);
 		transition: width var(--dur-slow, 350ms) var(--ease-out);
 	}
 
-	.kuro-fill.is-gold {
+	.progress-fill.is-gold {
 		background: var(--gold);
 	}
 
@@ -2651,7 +2678,7 @@
 		padding: 0 10px;
 		border-radius: var(--radius-pill);
 		border: 1px solid var(--border-subtle);
-		background: var(--bg-floating-solid);
+		background: var(--bg-base);
 		color: var(--text-secondary);
 		font-size: 11.5px;
 		font-weight: 500;
@@ -2681,7 +2708,12 @@
 
 	.counter-chip-num {
 		font-size: 11px;
-		opacity: 0.72;
+		opacity: 0.78;
+	}
+
+	.counter-chip.active .counter-chip-num {
+		color: color-mix(in srgb, var(--active-text) 78%, transparent);
+		opacity: 1;
 	}
 
 	/* Card 2: Temps & HLTB */
@@ -2810,7 +2842,7 @@
 		gap: 10px;
 		padding: 10px 12px;
 		border-radius: var(--radius-md);
-		background: var(--bg-floating-solid);
+		background: var(--bg-base);
 		border: 1px solid var(--border-subtle);
 		animation: drawerIn var(--dur-med, 220ms) var(--ease-out);
 	}
@@ -2828,7 +2860,7 @@
 
 	.telemetry-hltb-fields {
 		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+		grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
 		gap: 8px;
 	}
 
@@ -2949,10 +2981,17 @@
 		flex-wrap: wrap;
 		gap: 8px;
 		min-width: 0;
+		max-width: 100%;
 	}
 
 	.ach-controls-right {
 		margin-left: auto;
+	}
+
+	@media (max-width: 960px) {
+		.ach-controls-right {
+			margin-left: 0;
+		}
 	}
 
 	.eye-pill,
@@ -2993,7 +3032,8 @@
 
 	.search-wrap {
 		height: 36px;
-		min-width: 210px;
+		flex: 1 1 200px;
+		min-width: 160px;
 		max-width: 300px;
 		display: inline-flex;
 		align-items: center;
@@ -3053,12 +3093,13 @@
 		position: relative;
 	}
 
-	/* Shared Kuro Floating Popover Menu */
-	.kuro-menu {
+	/* Shared Floating Popover Menu */
+	.popover-menu {
 		position: absolute;
 		top: calc(100% + 6px);
 		right: 0;
 		min-width: 192px;
+		max-width: calc(100vw - 32px);
 		padding: 5px;
 		border-radius: 12px;
 		background: var(--bg-surface-elevated);
@@ -3072,13 +3113,17 @@
 		animation: menuIn var(--dur-fast, 160ms) var(--ease-out);
 	}
 
-	.kuro-menu.is-left {
+	:global([data-theme='light']) .popover-menu {
+		background: var(--bg-surface);
+	}
+
+	.popover-menu.is-left {
 		left: 0;
 		right: auto;
 		transform-origin: top left;
 	}
 
-	.kuro-menu-item {
+	.popover-menu-item {
 		width: 100%;
 		padding: 7px 10px;
 		border-radius: 8px;
@@ -3099,27 +3144,27 @@
 			color var(--dur-fast, 140ms) var(--ease-out);
 	}
 
-	.kuro-menu-item:hover {
+	.popover-menu-item:hover {
 		background: var(--surface-hover);
 		color: var(--text-primary);
 	}
 
-	.kuro-menu-item.active {
+	.popover-menu-item.active {
 		background: var(--accent-soft, var(--surface-hover));
 		color: var(--accent);
 		font-weight: 600;
 	}
 
-	.kuro-menu-item.is-muted {
+	.popover-menu-item.is-muted {
 		color: var(--text-muted);
 	}
 
-	.kuro-menu-count {
+	.popover-menu-count {
 		font-size: 11px;
 		color: var(--text-muted);
 	}
 
-	.kuro-menu-sep {
+	.popover-menu-sep {
 		height: 1px;
 		background: var(--border-subtle);
 		margin: 4px 6px;
@@ -3131,9 +3176,15 @@
 		gap: 6px;
 	}
 
+	.sort-select-wrap {
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+	}
+
 	.sort-select {
 		height: 36px;
-		padding: 0 12px;
+		padding: 0 30px 0 13px;
 		border-radius: var(--radius-pill);
 		border: 1px solid var(--border-subtle);
 		background: var(--bg-surface);
@@ -3142,7 +3193,16 @@
 		font-weight: 500;
 		cursor: pointer;
 		outline: none;
+		appearance: none;
+		-webkit-appearance: none;
 		transition: border-color var(--dur-fast, 140ms) var(--ease-out);
+	}
+
+	.sort-chevron {
+		position: absolute;
+		right: 11px;
+		color: var(--text-muted);
+		pointer-events: none;
 	}
 
 	.sort-select:hover {
@@ -3207,6 +3267,7 @@
 	.ach-set-title-group {
 		display: flex;
 		align-items: center;
+		flex-wrap: wrap;
 		gap: 8px;
 		min-width: 0;
 	}
@@ -3247,7 +3308,7 @@
 		width: 96px;
 		height: 4px;
 		border-radius: var(--radius-pill);
-		background: var(--bg-floating-solid);
+		background: color-mix(in srgb, var(--text-primary) 12%, transparent);
 		overflow: hidden;
 	}
 
@@ -3301,7 +3362,7 @@
 		right: 24px;
 		bottom: 24px;
 		z-index: 250;
-		max-width: 420px;
+		max-width: min(420px, calc(100vw - 32px));
 		display: flex;
 		align-items: center;
 		gap: 10px;
@@ -3316,6 +3377,10 @@
 		animation: toastIn var(--dur-med, 240ms) var(--ease-spring, var(--ease-out));
 	}
 
+	:global([data-theme='light']) .export-toast {
+		background: var(--bg-surface);
+	}
+
 	.export-toast svg:first-child {
 		color: var(--status-ok);
 		flex-shrink: 0;
@@ -3328,9 +3393,12 @@
 	.export-toast-msg {
 		flex: 1;
 		min-width: 0;
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		-webkit-box-orient: vertical;
 		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		overflow-wrap: anywhere;
 	}
 
 	.export-toast-close {
@@ -3359,14 +3427,14 @@
 		.chevron-icon,
 		.meta-pill-remove,
 		.meta-pill-add,
-		.kuro-fill,
+		.progress-fill,
 		.counter-chip,
 		.card-icon-btn,
 		.telemetry-input,
 		.eye-pill,
 		.control-pill,
 		.search-wrap,
-		.kuro-menu-item,
+		.popover-menu-item,
 		.sort-select,
 		.order-btn,
 		.ach-set-bar-fill,
@@ -3386,7 +3454,7 @@
 		.card-icon-btn.is-spinning svg,
 		.telemetry-editor,
 		.view-panel,
-		.kuro-menu,
+		.popover-menu,
 		.export-toast {
 			animation: none;
 		}

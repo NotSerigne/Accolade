@@ -563,6 +563,7 @@
 					{@const rarityTier = getRarityTier7(ach.completionpercentage)}
 					{@const rarityColor = getRarityCssVar(rarityTier)}
 					{@const rarityLabel = rarityLabelByIndex($i18n.language, getRarityTierIndex(rarityTier))}
+					{@const gameIconUrl = getGameIcon(item.game)}
 					<div class="pinned-row">
 						<button
 							type="button"
@@ -570,19 +571,42 @@
 							title={$i18n.t('journal.openGame')}
 							onclick={() => jumpToAchievement(item.game.id, ach)}
 						>
-							<img
-								src={getGameIcon(item.game)}
-								alt={item.game.name}
-								class="game-thumb"
-								loading="lazy"
-								decoding="async"
-								onerror={(e) => {
-									const t = e.currentTarget as HTMLImageElement;
-									if (item.game.steam_id && !t.src.includes('header.jpg')) {
-										t.src = `https://cdn.cloudflare.steamstatic.com/steam/apps/${item.game.steam_id}/header.jpg`;
-									}
-								}}
-							/>
+							{#if gameIconUrl}
+								<img
+									src={gameIconUrl}
+									alt={item.game.name}
+									class="game-thumb"
+									loading="lazy"
+									decoding="async"
+									onerror={(e) => {
+										const t = e.currentTarget as HTMLImageElement;
+										if (item.game.steam_id && !t.src.includes('header.jpg')) {
+											t.src = `https://cdn.cloudflare.steamstatic.com/steam/apps/${item.game.steam_id}/header.jpg`;
+										} else {
+											t.style.display = 'none';
+										}
+									}}
+								/>
+							{:else}
+								<div class="game-thumb game-placeholder" aria-hidden="true">
+									<svg
+										width="16"
+										height="16"
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										stroke-width="2"
+										stroke-linecap="round"
+										stroke-linejoin="round"
+									>
+										<line x1="6" y1="12" x2="10" y2="12" />
+										<line x1="8" y1="10" x2="8" y2="14" />
+										<line x1="15" y1="13" x2="15.01" y2="13" />
+										<line x1="18" y1="11" x2="18.01" y2="11" />
+										<rect x="2" y="6" width="20" height="12" rx="4" />
+									</svg>
+								</div>
+							{/if}
 
 							{#if ach.icon || ach.icon_gray}
 								<img
@@ -844,6 +868,7 @@
 									$i18n.language,
 									getRarityTierIndex(rarityTier)
 								)}
+								{@const achGameIconUrl = getGameIcon(event.game)}
 								<button
 									type="button"
 									class="event-row is-clickable"
@@ -851,19 +876,42 @@
 									onclick={() => jumpToAchievement(event.game.id, event.achievement)}
 								>
 									<div class="event-leading">
-										<img
-											src={getGameIcon(event.game)}
-											alt={event.game.name}
-											class="game-thumb"
-											loading="lazy"
-											decoding="async"
-											onerror={(e) => {
-												const t = e.currentTarget as HTMLImageElement;
-												if (event.game.steam_id && !t.src.includes('header.jpg')) {
-													t.src = `https://cdn.cloudflare.steamstatic.com/steam/apps/${event.game.steam_id}/header.jpg`;
-												}
-											}}
-										/>
+										{#if achGameIconUrl}
+											<img
+												src={achGameIconUrl}
+												alt={event.game.name}
+												class="game-thumb"
+												loading="lazy"
+												decoding="async"
+												onerror={(e) => {
+													const t = e.currentTarget as HTMLImageElement;
+													if (event.game.steam_id && !t.src.includes('header.jpg')) {
+														t.src = `https://cdn.cloudflare.steamstatic.com/steam/apps/${event.game.steam_id}/header.jpg`;
+													} else {
+														t.style.display = 'none';
+													}
+												}}
+											/>
+										{:else}
+											<div class="game-thumb game-placeholder" aria-hidden="true">
+												<svg
+													width="16"
+													height="16"
+													viewBox="0 0 24 24"
+													fill="none"
+													stroke="currentColor"
+													stroke-width="2"
+													stroke-linecap="round"
+													stroke-linejoin="round"
+												>
+													<line x1="6" y1="12" x2="10" y2="12" />
+													<line x1="8" y1="10" x2="8" y2="14" />
+													<line x1="15" y1="13" x2="15.01" y2="13" />
+													<line x1="18" y1="11" x2="18.01" y2="11" />
+													<rect x="2" y="6" width="20" height="12" rx="4" />
+												</svg>
+											</div>
+										{/if}
 										{#if event.achievement.icon}
 											<img
 												src={event.achievement.icon}
@@ -921,6 +969,7 @@
 									</div>
 								</button>
 							{:else}
+								{@const compGameIconUrl = getGameIcon(event.game)}
 								<button
 									type="button"
 									class="event-row is-clickable is-completion"
@@ -928,19 +977,42 @@
 									onclick={() => openGame(event.game.id)}
 								>
 									<div class="event-leading">
-										<img
-											src={getGameIcon(event.game)}
-											alt={event.game.name}
-											class="game-thumb"
-											loading="lazy"
-											decoding="async"
-											onerror={(e) => {
-												const t = e.currentTarget as HTMLImageElement;
-												if (event.game.steam_id && !t.src.includes('header.jpg')) {
-													t.src = `https://cdn.cloudflare.steamstatic.com/steam/apps/${event.game.steam_id}/header.jpg`;
-												}
-											}}
-										/>
+										{#if compGameIconUrl}
+											<img
+												src={compGameIconUrl}
+												alt={event.game.name}
+												class="game-thumb"
+												loading="lazy"
+												decoding="async"
+												onerror={(e) => {
+													const t = e.currentTarget as HTMLImageElement;
+													if (event.game.steam_id && !t.src.includes('header.jpg')) {
+														t.src = `https://cdn.cloudflare.steamstatic.com/steam/apps/${event.game.steam_id}/header.jpg`;
+													} else {
+														t.style.display = 'none';
+													}
+												}}
+											/>
+										{:else}
+											<div class="game-thumb game-placeholder" aria-hidden="true">
+												<svg
+													width="16"
+													height="16"
+													viewBox="0 0 24 24"
+													fill="none"
+													stroke="currentColor"
+													stroke-width="2"
+													stroke-linecap="round"
+													stroke-linejoin="round"
+												>
+													<line x1="6" y1="12" x2="10" y2="12" />
+													<line x1="8" y1="10" x2="8" y2="14" />
+													<line x1="15" y1="13" x2="15.01" y2="13" />
+													<line x1="18" y1="11" x2="18.01" y2="11" />
+													<rect x="2" y="6" width="20" height="12" rx="4" />
+												</svg>
+											</div>
+										{/if}
 										<div class="trophy-badge" aria-hidden="true">
 											<svg
 												width="17"
@@ -1018,7 +1090,7 @@
 		position: relative;
 		display: inline-flex;
 		align-items: center;
-		min-width: 210px;
+		min-width: min(210px, 100%);
 		max-width: 100%;
 	}
 
@@ -1146,6 +1218,7 @@
 		border: 1px solid rgba(255, 255, 255, 0.14);
 		transition:
 			height 0.28s var(--ease-out),
+			transform 0.16s var(--ease-out),
 			opacity 0.16s var(--ease-out);
 	}
 
@@ -1265,7 +1338,7 @@
 		flex: 1;
 		height: 4px;
 		border-radius: var(--radius-pill);
-		background: var(--bg-floating-solid);
+		background: color-mix(in srgb, var(--text-primary) 13%, transparent);
 		overflow: hidden;
 	}
 
@@ -1390,11 +1463,11 @@
 	}
 
 	.event-row.is-completion {
-		background: rgba(234, 179, 8, 0.05);
+		background: color-mix(in srgb, var(--gold) 6%, transparent);
 	}
 
 	.event-row.is-completion:hover {
-		background: rgba(234, 179, 8, 0.1);
+		background: color-mix(in srgb, var(--gold) 11%, transparent);
 	}
 
 	.event-leading {
@@ -1537,8 +1610,8 @@
 		width: 34px;
 		height: 34px;
 		border-radius: var(--radius-sm);
-		background: rgba(234, 179, 8, 0.14);
-		border: 1px solid rgba(234, 179, 8, 0.3);
+		background: color-mix(in srgb, var(--gold) 14%, transparent);
+		border: 1px solid color-mix(in srgb, var(--gold) 32%, transparent);
 		color: var(--gold);
 		display: flex;
 		align-items: center;
@@ -1581,8 +1654,8 @@
 		align-items: center;
 		padding: 2px 8px;
 		border-radius: var(--radius-pill);
-		background: rgba(234, 179, 8, 0.14);
-		border: 1px solid rgba(234, 179, 8, 0.3);
+		background: color-mix(in srgb, var(--gold) 14%, transparent);
+		border: 1px solid color-mix(in srgb, var(--gold) 32%, transparent);
 		color: var(--gold);
 		font-size: 11px;
 		font-weight: 700;
@@ -1663,6 +1736,7 @@
 		align-items: center;
 		gap: 6px;
 		max-width: 240px;
+		min-width: 0;
 		padding: 4px 10px 4px 5px;
 		border-radius: var(--radius-pill);
 		border: 1px solid var(--border-subtle);
@@ -1721,6 +1795,7 @@
 	}
 
 	.session-chip-name {
+		min-width: 0;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -1786,6 +1861,12 @@
 	@media (prefers-reduced-motion: reduce) {
 		.day-group {
 			animation: none;
+		}
+
+		.chart-col.has-playtime:hover .chart-bar-fill,
+		.pinned-row:hover,
+		.session-ach-chip:hover {
+			transform: none;
 		}
 	}
 

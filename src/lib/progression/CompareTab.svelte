@@ -895,21 +895,49 @@
 						{#each commonGames as game (game.id)}
 							{@const g1 = getGameStats(profile1, game.id)}
 							{@const g2 = getGameStats(profile2, game.id)}
+							{@const commonIconUrl =
+								getGameIconUrl(game) ||
+								(game.steam_id
+									? `https://cdn.cloudflare.steamstatic.com/steam/apps/${game.steam_id}/header.jpg`
+									: '')}
 							<div class="common-card">
 								<div class="common-head">
-									<img
-										src={getGameIconUrl(game)}
-										alt=""
-										class="common-icon"
-										loading="lazy"
-										decoding="async"
-										onerror={(e) => {
-											const t = e.currentTarget as HTMLImageElement;
-											if (game.steam_id && !t.src.includes('header.jpg')) {
-												t.src = `https://cdn.cloudflare.steamstatic.com/steam/apps/${game.steam_id}/header.jpg`;
-											}
-										}}
-									/>
+									{#if commonIconUrl}
+										<img
+											src={commonIconUrl}
+											alt=""
+											class="common-icon"
+											loading="lazy"
+											decoding="async"
+											onerror={(e) => {
+												const t = e.currentTarget as HTMLImageElement;
+												if (game.steam_id && !t.src.includes('header.jpg')) {
+													t.src = `https://cdn.cloudflare.steamstatic.com/steam/apps/${game.steam_id}/header.jpg`;
+												} else {
+													t.style.display = 'none';
+												}
+											}}
+										/>
+									{:else}
+										<div class="common-icon common-icon-fallback" aria-hidden="true">
+											<svg
+												width="14"
+												height="14"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												stroke-width="2"
+												stroke-linecap="round"
+												stroke-linejoin="round"
+											>
+												<line x1="6" y1="12" x2="10" y2="12" />
+												<line x1="8" y1="10" x2="8" y2="14" />
+												<line x1="15" y1="13" x2="15.01" y2="13" />
+												<line x1="18" y1="11" x2="18.01" y2="11" />
+												<rect x="2" y="6" width="20" height="12" rx="4" />
+											</svg>
+										</div>
+									{/if}
 									<span class="common-title">{game.name}</span>
 								</div>
 
@@ -1123,8 +1151,8 @@
 		gap: 10px;
 		padding: 10px 14px;
 		border-radius: var(--radius-md);
-		background: rgba(239, 68, 68, 0.1);
-		border: 1px solid rgba(239, 68, 68, 0.28);
+		background: color-mix(in srgb, var(--status-err) 10%, transparent);
+		border: 1px solid color-mix(in srgb, var(--status-err) 28%, transparent);
 		color: var(--status-err);
 		font-size: 12.5px;
 		font-weight: 500;
@@ -1183,6 +1211,11 @@
 		font-size: 12.5px;
 		font-weight: 500;
 		cursor: pointer;
+	}
+
+	.friend-btn:focus-visible,
+	.friend-remove:focus-visible {
+		outline-offset: -2px;
 	}
 
 	.friend-btn:disabled {
@@ -1673,6 +1706,13 @@
 		flex-shrink: 0;
 	}
 
+	.common-icon-fallback {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		color: var(--text-muted);
+	}
+
 	.common-title {
 		font-size: 13.5px;
 		font-weight: 600;
@@ -1698,7 +1738,7 @@
 		flex: 1;
 		height: 5px;
 		border-radius: var(--radius-pill);
-		background: var(--bg-floating-solid);
+		background: color-mix(in srgb, var(--text-primary) 13%, transparent);
 		overflow: hidden;
 	}
 
@@ -1721,7 +1761,8 @@
 		align-items: center;
 		justify-content: flex-end;
 		gap: 8px;
-		min-width: 84px;
+		min-width: 92px;
+		white-space: nowrap;
 		flex-shrink: 0;
 	}
 
@@ -1796,6 +1837,14 @@
 	@keyframes spin {
 		to {
 			transform: rotate(360deg);
+		}
+	}
+
+	@media (prefers-reduced-transparency: reduce) {
+		.drop-overlay {
+			background: rgba(12, 12, 12, 0.94);
+			backdrop-filter: none;
+			-webkit-backdrop-filter: none;
 		}
 	}
 
