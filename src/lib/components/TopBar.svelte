@@ -18,12 +18,22 @@
 	import { selectedGameId } from '$lib/stores/selectedGame.js';
 	import { runningGame } from '$lib/stores/runningGame.js';
 	import { commandPaletteOpen, isSyncing, settingsOpen, watcherActive } from '$lib/stores/ui.js';
+	import { reopenUpdateNotice, updateState } from '$lib/stores/update.js';
 	import { i18n } from '$lib/stores/i18n.js';
 	import { getUserInitials } from '$lib/stores/customArtwork.js';
 
 	let profileOpen = $state(false);
 	let avatarWrapEl = $state<HTMLDivElement | null>(null);
 	let isMaximized = $state(false);
+
+	let showUpdatePill = $derived($updateState.status === 'available' && $updateState.dismissed);
+	let updateVersionTag = $derived(
+		$updateState.version
+			? $updateState.version.startsWith('v')
+				? $updateState.version
+				: `v${$updateState.version}`
+			: ''
+	);
 
 	let pathname = $derived(String(page.url.pathname));
 	let isHome = $derived(pathname === '/' || pathname === '');
@@ -225,6 +235,39 @@
 
 	<!-- Right: icon-only dark circular buttons + window controls pill -->
 	<div class="right-controls">
+		{#if showUpdatePill}
+			<button
+				type="button"
+				class="update-pill"
+				aria-label={$i18n.t('update.available', { version: $updateState.version ?? '' })}
+				title={$i18n.t('update.available', { version: $updateState.version ?? '' })}
+				onclick={() => {
+					profileOpen = false;
+					reopenUpdateNotice();
+				}}
+			>
+				<span class="update-pill-dot" aria-hidden="true"></span>
+				<svg
+					width="14"
+					height="14"
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2.1"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+					aria-hidden="true"
+				>
+					<path d="M12 3v12" />
+					<polyline points="7 10 12 15 17 10" />
+					<path d="M5 20h14" />
+				</svg>
+				{#if updateVersionTag}
+					<span class="update-pill-version tabular-nums">{updateVersionTag}</span>
+				{/if}
+			</button>
+		{/if}
+
 		<button
 			type="button"
 			class="circle-btn"
@@ -1052,6 +1095,72 @@
 		color: var(--status-err);
 	}
 
+	.update-pill {
+		position: relative;
+		height: 40px;
+		padding: 0 13px;
+		border-radius: var(--radius-pill);
+		border: 1px solid var(--accent-border);
+		background: var(--bg-floating);
+		backdrop-filter: blur(18px);
+		-webkit-backdrop-filter: blur(18px);
+		box-shadow: var(--shadow-floating);
+		color: var(--text-primary);
+		font-size: 12px;
+		font-weight: 600;
+		line-height: 1;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 7px;
+		flex-shrink: 0;
+		cursor: pointer;
+		white-space: nowrap;
+		animation: update-pill-in var(--dur-slow) var(--ease-spring) both;
+		transition:
+			background var(--dur-fast) var(--ease-out),
+			border-color var(--dur-fast) var(--ease-out),
+			transform var(--dur-fast) var(--ease-out);
+	}
+
+	@keyframes update-pill-in {
+		from {
+			opacity: 0;
+			transform: scale(0.92);
+		}
+		to {
+			opacity: 1;
+			transform: none;
+		}
+	}
+
+	.update-pill:hover {
+		background: var(--bg-surface-elevated);
+		border-color: var(--accent);
+		transform: translateY(-1px);
+	}
+
+	.update-pill-dot {
+		position: relative;
+		width: 6px;
+		height: 6px;
+		border-radius: 50%;
+		background: var(--accent);
+		flex-shrink: 0;
+	}
+
+	.update-pill-dot::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		border-radius: 50%;
+		background: var(--accent);
+		opacity: 0;
+		transform: scale(1);
+		pointer-events: none;
+		animation: pip-pulse 2.2s var(--ease-out) infinite;
+	}
+
 	@media (max-width: 720px) {
 		.floating-topbar {
 			left: 12px;
@@ -1061,6 +1170,14 @@
 		.nav-tab {
 			padding: 0 11px;
 			font-size: 12px;
+		}
+		.update-pill {
+			width: 40px;
+			padding: 0;
+		}
+		.update-pill-dot,
+		.update-pill-version {
+			display: none;
 		}
 		.window-controls {
 			display: none;
@@ -1084,7 +1201,8 @@
 			gap: 6px;
 		}
 		.circle-btn,
-		.avatar-btn {
+		.avatar-btn,
+		.update-pill {
 			width: 36px;
 			height: 36px;
 		}
@@ -1105,17 +1223,21 @@
 
 	@media (prefers-reduced-motion: reduce) {
 		.watcher-pip.active::after,
+		.update-pill,
+		.update-pill-dot::after,
 		.profile-popover,
 		.circle-btn.is-syncing .sync-icon {
 			animation: none;
 		}
 
-		.watcher-pip.active::after {
+		.watcher-pip.active::after,
+		.update-pill-dot::after {
 			opacity: 0;
 		}
 
 		.nav-tab,
 		.circle-btn,
+		.update-pill,
 		.avatar-btn,
 		.avatar-ring-progress,
 		.avatar-media,
@@ -1129,6 +1251,7 @@
 		}
 
 		.circle-btn:hover:not(:disabled),
+		.update-pill:hover,
 		.avatar-btn:hover,
 		.circle-btn:hover:not(:disabled):not(.is-syncing) .sync-icon,
 		.settings-cta:hover {

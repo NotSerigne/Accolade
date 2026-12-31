@@ -30,7 +30,7 @@
 		type NotifStyle
 	} from '$lib/stores/settings.js';
 	import { settingsOpen } from '$lib/stores/ui.js';
-	import { updateState, checkForUpdates } from '$lib/stores/update.js';
+	import { updateState, checkForUpdates, installUpdate, retryUpdate } from '$lib/stores/update.js';
 	import { refreshSteamUser, steamUser } from '$lib/stores/user.js';
 	import { calibrateAccentForTheme } from '$lib/utils/achievementHelpers.js';
 
@@ -1579,46 +1579,124 @@
 					</BentoCard>
 
 					<BentoCard title={$i18n.t('update.section')} padding="md">
-						<div class="setting-row">
-							<div class="setting-info">
-								<span class="setting-name">{$i18n.t('update.currentVersion')}</span>
-								<p class="setting-desc tabular-nums">
-									{#if $updateState.status === 'checking'}
-										{$i18n.t('update.checking')}
-									{:else if $updateState.status === 'up-to-date'}
-										{$i18n.t('update.upToDate')}
-									{:else if $updateState.status === 'available'}
-										{$i18n.t('update.available', { version: $updateState.version ?? '' })}
-									{:else if $updateState.status === 'error'}
-										{$i18n.t('update.error')}
-									{:else if appVersion}
-										v{appVersion}
-									{:else}
-										—
-									{/if}
-								</p>
+						<div class="update-card-content">
+							<div class="setting-row">
+								<div class="setting-info">
+									<span class="setting-name">{$i18n.t('update.currentVersion')}</span>
+									<p
+										class="setting-desc tabular-nums"
+										class:is-update-available={$updateState.status === 'available'}
+										class:is-update-error={$updateState.status === 'error'}
+									>
+										{#if $updateState.status === 'checking'}
+											{$i18n.t('update.checking')}
+										{:else if $updateState.status === 'up-to-date'}
+											{appVersion
+												? `v${appVersion} · ${$i18n.t('update.upToDate')}`
+												: $i18n.t('update.upToDate')}
+										{:else if $updateState.status === 'available'}
+											{$i18n.t('update.available', { version: $updateState.version ?? '' })}
+										{:else if $updateState.status === 'downloading'}
+											{$updateState.progress !== null
+												? `${$i18n.t('update.downloading')} ${Math.round(Math.max(0, Math.min(100, $updateState.progress)))}%`
+												: $i18n.t('update.downloading')}
+										{:else if $updateState.status === 'ready'}
+											{$i18n.t('update.ready')}
+										{:else if $updateState.status === 'error'}
+											{$i18n.t('update.error')}
+										{:else if appVersion}
+											v{appVersion}
+										{:else}
+											—
+										{/if}
+									</p>
+								</div>
+								{#if $updateState.status === 'available'}
+									<button type="button" class="update-primary-btn" onclick={installUpdate}>
+										<svg
+											width="14"
+											height="14"
+											viewBox="0 0 24 24"
+											fill="none"
+											stroke="currentColor"
+											stroke-width="2.2"
+											stroke-linecap="round"
+											stroke-linejoin="round"
+											aria-hidden="true"
+										>
+											<path d="M12 3v12" />
+											<polyline points="7 10 12 15 17 10" />
+											<path d="M5 20h14" />
+										</svg>
+										<span>{$i18n.t('update.updateNow')}</span>
+									</button>
+								{:else if $updateState.status === 'error'}
+									<button type="button" class="surface-btn" onclick={retryUpdate}>
+										<svg
+											width="14"
+											height="14"
+											viewBox="0 0 24 24"
+											fill="none"
+											stroke="currentColor"
+											stroke-width="2"
+											aria-hidden="true"
+										>
+											<path d="M21 12a9 9 0 1 1-3-6.7" />
+											<polyline points="21 3 21 9 15 9" />
+										</svg>
+										<span>{$i18n.t('update.retry')}</span>
+									</button>
+								{:else}
+									<button
+										type="button"
+										class="surface-btn"
+										class:is-spinning={$updateState.status === 'checking' ||
+											$updateState.status === 'downloading'}
+										disabled={$updateState.status === 'checking' ||
+											$updateState.status === 'downloading' ||
+											$updateState.status === 'ready'}
+										onclick={() => checkForUpdates(false)}
+									>
+										<svg
+											class="update-spin-icon"
+											width="14"
+											height="14"
+											viewBox="0 0 24 24"
+											fill="none"
+											stroke="currentColor"
+											stroke-width="2"
+											aria-hidden="true"
+										>
+											<path d="M21 12a9 9 0 1 1-3-6.7" />
+											<polyline points="21 3 21 9 15 9" />
+										</svg>
+										<span>{$i18n.t('update.checkForUpdates')}</span>
+									</button>
+								{/if}
 							</div>
-							<button
-								type="button"
-								class="surface-btn"
-								disabled={$updateState.status === 'checking' ||
-									$updateState.status === 'downloading'}
-								onclick={() => checkForUpdates(false)}
-							>
-								<svg
-									width="14"
-									height="14"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									stroke-width="2"
-									aria-hidden="true"
+
+							{#if $updateState.status === 'downloading' || $updateState.status === 'ready'}
+								{@const isIndeterminate =
+									$updateState.status === 'downloading' && $updateState.progress === null}
+								{@const progressPct =
+									$updateState.status === 'ready'
+										? 100
+										: Math.max(0, Math.min(100, $updateState.progress ?? 0))}
+								<div
+									class="settings-update-progress"
+									role="progressbar"
+									aria-valuemin={0}
+									aria-valuemax={100}
+									aria-valuenow={isIndeterminate ? undefined : Math.round(progressPct)}
 								>
-									<path d="M21 12a9 9 0 1 1-3-6.7" />
-									<polyline points="21 3 21 9 15 9" />
-								</svg>
-								<span>{$i18n.t('update.checkForUpdates')}</span>
-							</button>
+									<div
+										class="settings-update-progress-fill"
+										class:indeterminate={isIndeterminate}
+										class:is-ready={$updateState.status === 'ready'}
+										style:width={isIndeterminate ? undefined : `${progressPct}%`}
+									></div>
+								</div>
+							{/if}
 						</div>
 					</BentoCard>
 				{:else if activeTab === 'appearance'}
@@ -2998,17 +3076,117 @@
 		}
 	}
 
+	.update-card-content {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+	}
+
+	.setting-desc.is-update-available {
+		color: var(--accent);
+		font-weight: 500;
+	}
+
+	.setting-desc.is-update-error {
+		color: var(--status-err);
+	}
+
+	.update-primary-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		height: 36px;
+		padding: 0 16px;
+		border-radius: var(--radius-pill);
+		border: none;
+		background: var(--active-bg);
+		color: var(--active-text);
+		font-size: 12.5px;
+		font-weight: 600;
+		cursor: pointer;
+		white-space: nowrap;
+		flex-shrink: 0;
+		transition:
+			opacity 0.16s var(--ease-out),
+			transform 0.16s var(--ease-out),
+			box-shadow 0.16s var(--ease-out);
+	}
+
+	.update-primary-btn:hover {
+		opacity: 0.92;
+		transform: translateY(-1px);
+		box-shadow: 0 4px 14px var(--accent-glow);
+	}
+
+	.surface-btn.is-spinning .update-spin-icon {
+		animation: update-spin 0.9s linear infinite;
+	}
+
+	@keyframes update-spin {
+		from {
+			transform: rotate(0deg);
+		}
+		to {
+			transform: rotate(360deg);
+		}
+	}
+
+	.settings-update-progress {
+		position: relative;
+		height: 4px;
+		border-radius: var(--radius-pill);
+		background: color-mix(in srgb, var(--text-primary) 12%, transparent);
+		overflow: hidden;
+	}
+
+	.settings-update-progress-fill {
+		height: 100%;
+		border-radius: var(--radius-pill);
+		background: var(--accent);
+		transition: width var(--dur-slow) var(--ease-out);
+	}
+
+	.settings-update-progress-fill.is-ready {
+		background: var(--status-ok);
+	}
+
+	.settings-update-progress-fill.indeterminate {
+		position: absolute;
+		top: 0;
+		left: 0;
+		width: 38%;
+		animation: settings-update-indeterminate 1.4s var(--ease-out) infinite;
+	}
+
+	@keyframes settings-update-indeterminate {
+		0% {
+			transform: translateX(-110%);
+		}
+		100% {
+			transform: translateX(300%);
+		}
+	}
+
 	@media (prefers-reduced-motion: reduce) {
 		.banner,
 		.settings-tab-panel,
 		.shortcut-record-wrap.is-recording,
-		.recording-dot {
+		.recording-dot,
+		.surface-btn.is-spinning .update-spin-icon,
+		.settings-update-progress-fill.indeterminate {
 			animation: none;
+		}
+
+		.settings-update-progress-fill.indeterminate {
+			width: 100%;
+			opacity: 0.6;
+			transform: none;
 		}
 
 		.accent-swatch:hover,
 		.accent-swatch.active,
 		.save-cta:hover:not(:disabled),
+		.update-primary-btn:hover,
 		.volume-slider::-webkit-slider-thumb:hover {
 			transform: none;
 		}

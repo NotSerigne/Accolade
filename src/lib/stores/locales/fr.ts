@@ -251,6 +251,8 @@ export const fr = {
 	'button.remove': 'Supprimer',
 
 	'update.section': 'Mises à jour',
+	'update.kicker': 'Mise à jour',
+	'update.newVersionReady': 'Nouvelle version disponible',
 	'update.currentVersion': 'Version actuelle',
 	'update.checkForUpdates': 'Vérifier les mises à jour',
 	'update.checking': 'Recherche de mises à jour…',

@@ -241,6 +241,8 @@ export const it = {
 	'button.remove': 'Rimuovi',
 
 	'update.section': 'Aggiornamenti',
+	'update.kicker': 'Aggiornamento',
+	'update.newVersionReady': 'Nuova versione disponibile',
 	'update.currentVersion': 'Versione attuale',
 	'update.checkForUpdates': 'Cerca aggiornamenti',
 	'update.checking': 'Ricerca aggiornamenti…',

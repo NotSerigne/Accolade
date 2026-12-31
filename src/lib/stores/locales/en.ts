@@ -240,6 +240,8 @@ export const en = {
 	'button.remove': 'Remove',
 
 	'update.section': 'Updates',
+	'update.kicker': 'Update',
+	'update.newVersionReady': 'New version available',
 	'update.currentVersion': 'Current version',
 	'update.checkForUpdates': 'Check for updates',
 	'update.checking': 'Checking for updates…',

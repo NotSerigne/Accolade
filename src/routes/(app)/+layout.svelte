@@ -19,6 +19,7 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { i18n } from '$lib/stores/i18n.js';
+	import { checkForUpdates, updateState, type UpdateStatus } from '$lib/stores/update.js';
 	import { getCurrentWindow } from '@tauri-apps/api/window';
 
 	let { children } = $props();
@@ -31,6 +32,16 @@
 	let paletteLoading = false;
 	let UpdateNoticeComponent = $state<Component | null>(null);
 	let updateNoticeLoading = false;
+
+	function isUpdateNoticeVisible(status: UpdateStatus, dismissed: boolean): boolean {
+		return (
+			!dismissed &&
+			(status === 'available' ||
+				status === 'downloading' ||
+				status === 'ready' ||
+				status === 'error')
+		);
+	}
 
 	$effect(() => {
 		void page.url.pathname;
@@ -89,6 +100,25 @@
 	}
 
 	onMount(() => {
+		let destroyed = false;
+
+		const unsubscribeUpdate = updateState.subscribe((state) => {
+			if (
+				isUpdateNoticeVisible(state.status, state.dismissed) &&
+				!UpdateNoticeComponent &&
+				!updateNoticeLoading
+			) {
+				updateNoticeLoading = true;
+				void import('$lib/UpdateNotice.svelte')
+					.then((noticeMod) => {
+						if (!destroyed) UpdateNoticeComponent = noticeMod.default;
+					})
+					.finally(() => {
+						updateNoticeLoading = false;
+					});
+			}
+		});
+
 		const onGlobalKeydown = (e: KeyboardEvent) => {
 			if (isSetupRoute) return;
 			if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -103,6 +133,8 @@
 		if (!isTauri) {
 			applyTheme(get(settings));
 			return () => {
+				destroyed = true;
+				unsubscribeUpdate();
 				window.removeEventListener('keydown', onGlobalKeydown);
 			};
 		}
@@ -121,9 +153,7 @@
 			watcherActive.set(event.payload);
 		});
 
-		let destroyed = false;
 		let unlistenClose: (() => void) | undefined;
-		let unsubscribeUpdate: (() => void) | undefined;
 		let syncTimer: ReturnType<typeof setTimeout> | undefined;
 		let idleTimer: ReturnType<typeof setTimeout> | undefined;
 		let idleCallbackId: number | undefined;
@@ -169,29 +199,9 @@
 
 		const updateTimer = setTimeout(() => {
 			if (destroyed) return;
-			void import('$lib/stores/update.js').then((mod) => {
-				if (destroyed) return;
-				unsubscribeUpdate = mod.updateState.subscribe((state) => {
-					if (
-						state.status !== 'idle' &&
-						!state.dismissed &&
-						!UpdateNoticeComponent &&
-						!updateNoticeLoading
-					) {
-						updateNoticeLoading = true;
-						void import('$lib/UpdateNotice.svelte')
-							.then((noticeMod) => {
-								if (!destroyed) UpdateNoticeComponent = noticeMod.default;
-							})
-							.finally(() => {
-								updateNoticeLoading = false;
-							});
-					}
-				});
-				if (get(mod.updateState).status === 'idle') {
-					void mod.checkForUpdates(true);
-				}
-			});
+			if (get(updateState).status === 'idle') {
+				void checkForUpdates(true);
+			}
 		}, 5000);
 
 		void (async () => {
